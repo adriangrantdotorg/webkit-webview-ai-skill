@@ -1239,7 +1239,8 @@ to 100% every load and has none). **Discrimination:** the obvious script routes 
 (a) `input.value = "200%"` + an Enter `KeyboardEvent` on the combo box's `<input>` updates the text but opens the
 dropdown and leaves it open on screen; (b) `mousedown, mouseup, click` on the item picks the value but the trailing
 `click` re-opens the menu (`aria-expanded="true"`). A bare `.click()` does nothing (Closure listens to mousedown/up).
-And a working pick that the user can SEE (the menu flashes, the page jumps 100% → 200%) is still a defect: an automation like this should run headless, unseen by the user. **Action:**
+And a working pick that the user can SEE (the menu flashes, the page jumps 100% → 200%) is still a defect: an
+automation like this should run unseen. **Action:**
 1. Find the control by id and wait for it (`#zoomSelect`, its `input` holding a value, `aria-disabled` not `true`),
    polling every 100 ms from a `.atDocumentEnd` user script, main frame only, path-gated to the one doc.
 2. Open: `mousedown` + `mouseup` (MouseEvent, `bubbles`, `cancelable`, `view: window`, `button: 0`, clientX/Y at the
@@ -1275,7 +1276,7 @@ a whole view sliding. The user says elements "flicker" while it opens and closes
 DOM did not change. *Discrimination:* WebKit gives the container its own compositing layer only while the transition
 runs, so every start builds a fresh full-window layer whose tiles paint a beat late (cards blink), and the end tears it
 down again. Not a re-render, not a fit loop. *Action:* `will-change: transform` on the container ALWAYS, not only
-while animating; measure the idle cost after (in one app the idle perf budget went 8.4% → 8.1%). A check asserts the
+while animating; measure the idle cost after (in one dashboard app, idle CPU went 8.4% → 8.1%). A check asserts the
 computed `will-change` stays `transform` open and closed.
 
 ## 88. Inside a scaled container, `getBoundingClientRect` is scaled and `offsetWidth` is not: never mix them
@@ -1294,7 +1295,7 @@ whose values are `<button>`s (a clickable name or address), and a report like "t
 overlap", often blamed on a monitor's resolution. *Discrimination:* it is WIDTH, not resolution: it appears only once a
 button's text wraps. A `<button>` is always an inline-BLOCK in WebKit (`display: inline` is ignored), and an
 inline-block's baseline is its LAST line, so the row's label drops to the wrapped value's second line and WebKit's
-baseline track sizing then under-sizes the row: in one mail header the To row drew 25 px into the From row at 280 px wide.
+baseline track sizing then under-sizes the row: an email header's To row drew 25 px into the From row at 280 px wide.
 A probe that only checks "label level with its text" passes, because the label IS level with the (last) line.
 *Action:* make the button `display: inline-flex` with ONE child span holding the text (`<button><span>text</span></button>`,
 the span `min-width: 0; overflow-wrap: anywhere`): a flex container's baseline is its first item's FIRST line, so the
@@ -1312,22 +1313,27 @@ or `WKWebView` covering 100% of `contentView` with no native drag subview.
 returns `mouseDownCanMoveWindow == false`, so `window.isMovableByWindowBackground = true` is a no-op anywhere the
 web view covers the window. Relying on a JS `WKScriptMessageHandler` alone to call `window.performDrag(with:)` can
 also race `NSApp.currentEvent` across the XPC hop unless `WKWebView.mouseDown(with:)` caches the real `NSEvent`.
-*Action:* (1) pin a transparent native `WindowDragStripView: NSView` (`height = 34pt`, `mouseDownCanMoveWindow = true`,
+*Action:* (1) pin a transparent native `WindowDragStripView: NSView` (`height = 34pt` or `12pt` when floating controls sit at `top: 14px`, `mouseDownCanMoveWindow = true`,
 `acceptsFirstMouse = true`, `mouseDown` calling `window?.performDrag(with: event)` and double-click `performZoom`)
-above the `WKWebView` across the entire top edge; (2) offset any top web toolbar cleanly below that `34pt` band so
-clicks never collide with dragging (if a hidden Home toolbar reveals on top-edge hover, attach an `NSTrackingArea` to
+above the `WKWebView` across the top edge; (2) leave trailing/leading clearances (`trailingAnchor ... constant: -108`) or keep `height` above `top: 14px` whenever persistent upper-left/upper-right buttons sit inside that `34pt` band so native drag capture never swallows web button clicks (if a hidden Home toolbar reveals on top-edge hover, attach an `NSTrackingArea` to
 the drag strip to forward hover state); (3) cache `lastMouseDownEvent` in the `WKWebView` subclass so empty-canvas
-drags from JS can also invoke `performDrag`; (4) enforce `mouseDownCanMoveWindow` + `performDrag` in the repo's
-`tests/guard.sh`.
+drags from JS can also invoke `performDrag`; (4) enforce `mouseDownCanMoveWindow` + `performDrag` in a static check script (for example
+`tests/guard.sh`).
 
 ## 91. Update card state in place around embedded `<iframe id="...">` players — never re-render `innerHTML`
 
 *Trigger:* toggling a button or badge inside a card that also hosts a playing YouTube or media `<iframe id="...">`
-(such as saving/unsaving an item on a featured card). Check: a full-card render function / `innerHTML = ...` called from
-inside an action handler such as a save toggle.
+(such as saving/unsaving a title on a Results spotlight card). Check: `renderSpotlight()` / `innerHTML = ...` called from
+inside an action handler like `toggleSaveItem`.
 *Discrimination:* resetting the outer container's `innerHTML` tears down and recreates the `<iframe>` in WebKit, causing
 active video playback to pause and restart from `0:00` every time a state pill or icon toggles.
 *Action:* (1) give the button, perimeter card, and saved badge explicit IDs or classes (`.is-saved-spot`, `#spotSavedBadge`,
 `#spotSaveBtn`) and toggle attributes/classes in place inside the action handler while updating any list rows separately;
 (2) animate any perimeter highlight with compositor-only `opacity` on a `::before` pseudo-element (never looping `box-shadow`
 repaints); (3) lock it in `tests/guard.sh` so static checks fail if the toggle handler calls the full container renderer.
+
+## 92. Embedded `<iframe>` media keeps playing behind hidden views or closed windows — unload on hide, stop on `windowWillClose`
+
+*Trigger:* a web UI inside `WKWebView` hides a results/player view (`hidden = true` / `display: none`) on navigation back Home or into a loading state, or closes a window (`isReleasedWhenClosed = false`), and the user still hears embedded YouTube/media audio playing off-screen.
+*Discrimination:* flipping a JS state flag (`trailerPlaying = false`) or hiding an ancestor element with `display: none` does NOT stop an embedded `<iframe id="ytIframe">` in WebKit — the player stays mounted and keeps streaming audio. Likewise, AppKit windows with `isReleasedWhenClosed = false` keep `WKWebView` alive after `⌘W` / red-close.
+*Action:* (1) in `stopTrailer()`, send `pauseVideo`/`stopVideo`, set `frame.src = "about:blank"`, call `frame.remove()`, and clear the spotlight container when leaving Results or entering loading; (2) gate playback (`renderSpotlight()`, `syncMotionState()`, and `onReady`/`onStateChange` message listeners) on an explicit visibility predicate (`isTrailerVisibleOnScreen()` checking active view, `!hidden`, `!modalBlocking`, `windowVisible`, `!document.hidden`); (3) conform the window controller to `NSWindowDelegate` (`windowWillClose` → dispatch `stopTrailer`; `windowDidMiniaturize`/occlusion → dispatch `windowVisibility`); (4) guard `frame.src = "about:blank"`, `frame.remove()`, `isTrailerVisibleOnScreen`, and `windowWillClose` in `tests/guard.sh`.
