@@ -17,7 +17,7 @@
 
 | | 😩 Without this Skill | 😌 With this Skill |
 | --- | :---: | :---: |
-| 🐞 Known WebKit traps | what the AI half-remembers | **85+, each with its fix** |
+| 🐞 Known WebKit traps | what the AI half-remembers | **95+, each with its fix** |
 | 🔁 Tries until it works | 🧪 3–5 | **1** |
 | ✅ Where a fix is verified | Chrome mock (can't fail) | **real WebKit** |
 | 🔐 Windows or permission prompts while testing | 🧪 several | **0** |
@@ -34,11 +34,11 @@ Before touching code, the AI matches the symptom to a known WebKit trap, rules o
 
 - 🖱️ **Clicks, keys and edits that just work** — swallowed first clicks, dead shortcuts, stuck Esc, surprise commits on blur
 - 🔬 **Offscreen WKWebView probe** — real WebKit clicks, keys, hovers and colors, no window, no prompt
-- 🖼️ **Images, links, frames and drags that behave** — mixed content, Copy Link, iframe reloads, text drags, SVG-to-PNG exports
+- 🖼️ **Images, links, frames and media that behave** — mixed content, Copy Link, iframe reloads, players that stop on close
 - 🔄 **Settings that reach every window** — per-window stores, pre-warmed windows, untracked SolidJS reads
 - ✍️ **Native spelling and right-click menus** — squiggles, the Mac spelling panel, themed menus even over sandboxed frames
 - 🪟 **Popovers and hover cards that land in place** — across panes, over late content, never creeping off the window edge
-- ⚡ **Smooth redraws, no freezes** — no blinking, no boxed `text-shadow`, no creeping sidebars, no hung quits
+- ⚡ **Smooth redraws, windows and quits** — no blinking, draggable frameless windows, no hung quits
 
 ---
 
