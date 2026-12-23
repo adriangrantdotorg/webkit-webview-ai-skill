@@ -1,13 +1,14 @@
 ---
 name: webkit-webview-ai-skill
-description: "Hard-won WebKit/WKWebView behaviors for Mac apps whose UI is a web page inside a WKWebView (Tauri apps, native WKWebView wrapper apps, any Solid/React/TS UI shipped in a Mac bundle). Trigger whenever (1) something works in Chrome or the browser mock but not in the installed app — a click that 'does nothing' (including one that works only on the SECOND try, right after switching back to the app — Tauri swallows the first mouse by default), a shortcut that goes dead after using a text field, a popover that won't close, a pane that freezes while the rest of the app works, a right-click → Copy Link (or link drag) that pastes a custom-scheme/sink URL instead of the real one; (2) you need to VERIFY WebKit-only behavior without showing a window or triggering a TCC prompt (the offscreen WKWebView probe pattern); (3) you're designing a web UI that will run in WKWebView and want to avoid the traps up front (focus, native date inputs, iframes, drag-drop, resource errors); (4) the caret jumps to another line WHILE TYPING or appears and jumps around WHILE SCROLLING, or you are adding the macOS spelling panel / Check Document Now / grammar checking / right-click spelling suggestions to a WKWebView editor; or (5) a setting flipped in Settings \"does nothing\" in a window or surface that was ALREADY open, kept mounted, or pre-warmed (per-window stores, and SolidJS reads that are not tracked); or (6) a popup's own ↑/↓ / Enter handling \"does nothing\" while the list behind it moves instead. Also (7) an `evaluateJavaScript` / eval-hook probe returns nothing, a stale value or 'unsupported type', (8) a one-shot celebration or reveal replays after a redraw or when you come back to the screen, (9) an inline rename / contenteditable field commits immediately or 'presses Enter for me' due to synthetic WebKit blurs on menu dismissals or focus shifts, (10) a flex sidebar auto-fitting its width from child `.label` bounds grows by +7px on every autosave redraw while typing, (11) unhiding a modal list (Command Palette / Quick Switcher) under a stationary cursor fires synthetic `mouseenter` and steals selection from row 0, or (12) a key chord sent from native code into a page lands in the wrong tab or fires the app menu, or one web view must render dark while another renders light. The browser mock is Chromium and lies about every item here."
+description: "Hard-won WebKit/WKWebView behaviors for Mac apps whose UI is a web page inside a WKWebView (Tauri apps, thin website-wrapper apps, any Solid/React/TS UI shipped in a Mac bundle). Trigger whenever (1) something works in Chrome or the browser mock but not in the installed app — a click that 'does nothing' (including one that works only on the SECOND try, right after switching back to the app — Tauri swallows the first mouse by default), a shortcut that goes dead after using a text field, a popover that won't close, a pane that freezes while the rest of the app works, a right-click → Copy Link (or link drag) that pastes a custom-scheme/sink URL instead of the real one; (2) you need to VERIFY WebKit-only behavior without showing a window or triggering a TCC prompt (the offscreen WKWebView probe pattern); (3) you're designing a web UI that will run in WKWebView and want to avoid the traps up front (focus, native date inputs, iframes, drag-drop, resource errors); (4) the caret jumps to another line WHILE TYPING or appears and jumps around WHILE SCROLLING, or you are adding the macOS spelling panel / Check Document Now / grammar checking / right-click spelling suggestions to a WKWebView editor; or (5) a setting flipped in Settings \"does nothing\" in a window or surface that was ALREADY open, kept mounted, or pre-warmed (per-window stores, and SolidJS reads that are not tracked); or (6) a popup's own ↑/↓ / Enter handling \"does nothing\" while the list behind it moves instead. Also (7) an `evaluateJavaScript` / eval-hook probe returns nothing, a stale value or 'unsupported type', (8) a one-shot celebration or reveal replays after a redraw or when you come back to the screen, (9) an inline rename / contenteditable field commits immediately or 'presses Enter for me' due to synthetic WebKit blurs on menu dismissals or focus shifts, (10) a flex sidebar auto-fitting its width from child `.label` bounds grows by +7px on every autosave redraw while typing, (11) unhiding a modal list (Command Palette / Quick Switcher) under a stationary cursor fires synthetic `mouseenter` and steals selection from row 0, or (12) a key chord sent from native code into a page lands in the wrong tab or fires the app menu, or one web view must render dark while another renders light. A Chromium browser mock lies about every item here."
 ---
 
 # WebKit / WKWebView gotchas for web UIs inside Mac apps
 
-Many Mac apps ship a web UI inside a WKWebView (Tauri, native wrappers).
-It is easy to verify in a Chromium browser pane or a browser mock, while the installed app runs
-WebKit. Every item below is a place where those two disagree, learned the hard way. Each carries its trigger, the near-miss to rule out, and the fix.
+Many Mac apps ship a web UI inside a WKWebView (Tauri, website wrappers).
+It is easy to verify in a Chromium browser pane or a browser mock, but the installed app runs
+WebKit. Every item below is a place where those two disagree, learned the hard way
+in a real app. Each carries its trigger, the near-miss to rule out, and the fix.
 
 ## 1. Buttons never take focus on click — a focused input keeps the keyboard
 
@@ -46,7 +47,8 @@ click can't reach the button from that one read.
 ## 4. Verifying WebKit behavior headlessly — the offscreen WKWebView probe
 
 **Trigger:** you need proof under real WebKit and the browser mock can't give it.
-**Action:** a Swift script (`swift scripts/<thing>-probe.swift`) that copies the BUILT
+**Action:** a Swift script, compiled and run under a memory limit (never a bare
+`swift x.swift`, see "A probe that runs away" below), that copies the BUILT
 frontend (`dist/`, root-relative asset paths rewritten to relative), loads it in a
 `WKWebView` inside an `NSWindow` that is never ordered front, with
 `NSApplication.shared.setActivationPolicy(.prohibited)` — no Dock icon, no focus, no
@@ -82,7 +84,7 @@ marker). Facts about that environment:
   `scripts/copy-link-probe.swift` (a NATIVE CONTEXT MENU: `rightMouseDown:` handed to
   the view, the menu observed through `NSMenuDidBeginTracking`, an item's action sent
   programmatically, the menu cancelled from a delayed block, the pasteboard polled —
-  and the user's clipboard saved/restored around the run, see section 18). Copy their
+  and the user's clipboard saved/restored around the run, see section 18). Reuse the same
   skeleton; keep the "no window shown" invariant.
 - **The hidden Chromium browser pane runs NO rendering steps, so it cannot show scroll
   behavior at all:** a programmatic `scrollTop` write fires no `scroll`
@@ -97,6 +99,21 @@ marker). Facts about that environment:
   `elementFromPoint` and `getComputedStyle` all work. JavaScript inside a Swift `"""` string loses one level of
   backslashes: a regex `\d` is a Swift compile error ("invalid escape sequence"), so write `\\d`, and `'\\n'` for
   a newline.
+- **A probe that runs away takes the whole Mac.** *Trigger:* you run a Swift probe, above all a
+  scratch copy changed by find-and-replace, or several at once. *Discrimination:* an `async` function that calls itself
+  never overflows the stack, it fills the heap: 700 MB in 0.08 s, 63 GB in 40 s, and the script only looks like a
+  "timed out" run. `taskpolicy -m <MB> swift x.swift` does NOT help (the interpreter starts a second process the limit
+  never reaches); on a compiled program it does. *Action:* `swiftc -o bin x.swift && taskpolicy -m 1000 ./bin` (a normal
+  probe peaks near 75 MB), two at a time; after a scripted edit look at the changed line; a run that timed out is read
+  before it is run again.
+- **Probes side by side need their own saved state:** pages loaded from `file://` share one localStorage, so one probe's
+  leftovers fail another. `cfg.websiteDataStore = .nonPersistent()`; it still survives a reload in the same web view.
+- **A snapshot that misses an open panel** caught its entrance animation at frame 0 (off-screen, it never advances):
+  inject `*{animation:none!important;transition:none!important}` before `takeSnapshot`.
+- **A real trackpad glide can be replayed:** a `CGEvent(scrollWheelEvent2Source:…units: .pixel…)` with
+  `.scrollWheelEventIsContinuous`, a scroll phase (1, 2, 4), then a momentum phase (1, 2, 3), handed to
+  `web.scrollWheel(with: NSEvent(cgEvent:)!)`. Wheel events over a scriptless email iframe DO reach the page (target =
+  the `<iframe>`, not cancelable); key and pointer events don't.
 **Discrimination:** a probe running on the browser MOCK proves the frontend's own
 behavior under WebKit, not the Tauri IPC or real data. A symptom that survives the
 probe is in the app shell or the backend.
@@ -107,7 +124,7 @@ probe is in the app shell or the backend.
 keeps working (a reading pane stuck on the previous item while list clicks change the
 highlight). **Discrimination:** not a selection/cursor bug if the LIST still reacts —
 look for a thrown read in that pane's render. **Action:** resource fetchers catch and
-report (an error toast) and return a value, never
+report (an error toast via the app's `setLastError`) and return a value, never
 rethrow; wrap the pane's content in `<ErrorBoundary fallback={(err, reset) => …}>` that
 shows the error TEXT and a Try Again; make formatters (Intl-based dates, etc.) fall
 back instead of throwing. Silence is the failure — the boundary turns the next
@@ -133,7 +150,7 @@ X is a control you click ONCE right after coming back from another app (a search
 toolbar verb, a menu chip); often reported repeatedly because a previous "fix" targeted
 the page. Check in one grep: `acceptFirstMouse` in `tauri.conf.json` windows and
 `.accept_first_mouse(` on every `WebviewWindowBuilder` — Tauri's default is `false`
-(`tauri-utils` `WindowConfig`, as of 2.11), so the first click on an
+(`tauri-utils` `WindowConfig`, verified on 2.11), so the first click on an
 inactive window only activates it and the webview never sees it.
 **Discrimination:** controls clicked repeatedly (list rows) never show it, because the
 first press is absorbed and the second lands; a probe with real WebKit clicks (section 4)
@@ -164,6 +181,17 @@ the pane, scroll keys on `window`, touch, the app's own navigation verbs), never
 geometry; if a scroll-event fallback stays, treat "scrollHeight changed AND scrollTop
 is on the bottom clamp" as content, everything else as the user. Verify with the
 sampling probe (section 4), keyed on account+item id so a refetch never re-pins.
+
+**The same clamp, second door: a SHORTER item replaces a longer one.** *Trigger:* a "stay on the newest" view that lands right for one item and near the top for the
+next, by turns. *Discrimination:* it depends on the item shown BEFORE, so opening one item alone always passes; replay
+pairs, back and forth (10 of 22 opens failed). *Cause:* the new page is already clamped to where the pin wants it, so
+the pin writes nothing and notes nothing; the clamp's `scroll` event then arrives and reads as the reader. WebKit also
+answers the OLD `scrollTop` until it next draws, so compare `min(scrollTop, scrollHeight - clientHeight)`. *Action:*
+(1) note the expected position on every pass, written or not; (2) while `scrollHeight` changed in the last ~400 ms, a
+scroll with no wheel, press or key is the layout's; put the item back; (3) when the reader does take over during
+loading, catch up on pending growth first, then hold what they look at in place as content above it grows (count only
+their own scrollTop change), or a brush of the trackpad loses the item (26 of 34). A press holds the pressed item, so
+an unfolding part still opens downward.
 
 ## 9. Plain-`http://` images are MIXED CONTENT in the app's secure origin — the broken glyph is WebKit, not the setting
 
@@ -234,8 +262,8 @@ says it's rendered (`document.querySelector` finds it, its inline `left/top` loo
 the control that raises it is lit), and it lives inside a container that animates in —
 Settings cards, panels, dialogs with `animation: … both`. Check in one call:
 `getComputedStyle(el.closest('[class*=card],[class*=panel]')).transform !== "none"`
-(for example, every Settings card that keeps `transform: translateY(0)` after
-`edx-card-in` because of `animation-fill-mode: both` — an identity transform still
+(a typical case: every Settings card keeps `transform: translateY(0)` after
+its entrance animation because of `animation-fill-mode: both` — an identity transform still
 creates the containing block). The link bubble computed viewport coordinates, was
 placed relative to the card, and sat clipped outside its scroll area.
 **Discrimination:** a popover that appears but at the WRONG spot is the same class; one
@@ -244,7 +272,7 @@ probe's DOM numbers are NOT proof of visibility — `document.elementFromPoint(x
 y+10)` at the overlay's rect must return the overlay, and a screenshot must show it.
 **Action:** render every fixed overlay through a `Portal` at the document root
 (Solid `solid-js/web` `Portal`; React `createPortal`) so window coordinates mean the
-window; keep the overlay's z-index above the host panel's (for example, Settings at 600, the bubble at 700). Do not "fix" it by removing the card animation's fill
+window; keep the overlay's z-index above the host panel's (e.g. Settings at 600, the bubble at 700). Do not "fix" it by removing the card animation's fill
 mode — other cards depend on it.
 
 ## 13. A link inside a `contenteditable` NAVIGATES the WebView — and Tauri hands that navigation to the SYSTEM browser
@@ -273,7 +301,8 @@ the link (a bubble under the link the cursor sits in).
 Mechanism: animated values sit above author styles in the cascade, and `both` / `forwards`
 keeps applying the last keyframe forever — the `to { opacity: 1 }` wins over any later rule
 that isn't `!important`. Same in Chromium; it is the spec, not a WebKit bug — listed here
-because it is easy to inherit from a mockup that never actually dimmed anything.
+because it is easy to inherit from a mockup that never
+actually dimmed anything.
 **Discrimination:** a dim that works after a reload but not right away is the animation still
 running (read again after its duration); one that never works is the held fill. A probe that
 reads styles right after a class flip also sees TRANSITION start values — see #15.
@@ -300,15 +329,15 @@ class and the style afterwards so the live page is untouched.
 ## 16. `Cross-Origin-Resource-Policy: same-origin` kills a cross-origin `<img>` — fetch remote images from the APP PROCESS, never the webview
 
 **Trigger:** "remote images are enabled but not showing" where the image is `https://`, `curl -I <url>` answers 200 `image/png`, and the CSP `img-src` already allows `https:` — so section 9 (mixed content) is ruled out. Run
-`curl -sI <url> | grep -i cross-origin-resource-policy`: `same-origin` (some sites send it on every asset, so their emails' images draw a "?" box) means WebKit refuses the no-cors `<img>` load from any other origin, silently, `complete=true` with `naturalWidth=0`. A Referer-keyed hotlink rule (403 only with a foreign Referer) is the sibling case with the same fix.
+`curl -sI <url> | grep -i cross-origin-resource-policy`: `same-origin` (claude.ai sends it on every asset, so its sign-in mail draws a "?" box in an email client's webview) means WebKit refuses the no-cors `<img>` load from any other origin, silently, `complete=true` with `naturalWidth=0`. A Referer-keyed hotlink rule (403 only with a foreign Referer) is the sibling case with the same fix.
 **Discrimination:** section 9 is `http://` only and shows as a broken glyph the same way — check the scheme first. A CORS error in the console is NOT this (CORP blocks silently, no console line in WebKit). A `curl` 200 proves the SERVER serves it, never that the webview may load it — prove the block with the offscreen probe (section 4): `loadHTMLString` a page with the suspect `<img>` and a known-good control (`https://www.google.com/s2/favicons?domain=apple.com&sz=64`) side by side, read both `naturalWidth`s after 6 s; suspect 0 + control 64 = CORP/hotlink, both 0 = network/machine.
 **Action:** don't touch the sanitizer or widen the CSP — register a custom scheme (`app-img://localhost/?u=<encodeURIComponent(url)>`, Tauri `register_asynchronous_uri_scheme_protocol`) whose handler fetches the URL from the app process on a worker thread (reqwest: http/https only, ~20 s timeout, size cap, a mainstream browser UA — some CDNs challenge library UAs — no cookies, no Referer), answers 200 with the upstream `content-type` + `cache-control: max-age=3600` + `access-control-allow-origin: *`, and an UNCACHED 404 on any failure so a reopen retries; add the scheme to `img-src`; point every activated `<img>` at it in the app only (the browser mock has no handler — keep the direct URL there). Gmail web, Spark and Mail.app all proxy for exactly this reason, so any email client's "load remote images" must. Keep an `#[ignore]` network unit test that fetches the exact asset that broke, and run it with `-- --ignored` before shipping.
 
 ## 17. No EVENT crosses a scriptless sandboxed iframe — but `:hover` STATE does. Read it, don't listen
 
-**Trigger:** a feature needs to know what the pointer is on INSIDE a `sandbox="allow-same-origin"` frame with no `allow-scripts` (a hovered link's URL, a hovered image, "is the pointer over the quote?"), and the obvious move is `frameDoc.addEventListener("mouseover", …)` from the parent. That listener fires in Chromium (the browser mock goes green) and NEVER in WKWebView (section 6) — the parent also gets no `mousemove` while the pointer is over the frame, so there is no event path at all.
-**Discrimination:** rendering state is not an event. The engine maintains `:hover` on the frame's elements with or without scripts, and the hover chain climbs into the OWNER `<iframe>` element in the parent document — so `frame.matches(":hover")` and `frame.contentDocument.querySelectorAll("a[href]:hover")` are plain same-origin DOM reads that work in both engines. A `title` attribute is the other event-free option (a native tooltip via default UI) but arrives after ~1 s in system styling, and a `title` on the IFRAME itself surfaces as a stray tooltip over the whole body — use `aria-label` for the frame's accessible name.
-**Action:** a module-level poll (≈80 ms, started when a frame mounts, stopped when none is left) checks `frame.matches(":hover")` per frame and queries the hovered anchor only inside a hovered one; publish the target AND its box (`anchor.getBoundingClientRect()` + the frame's rect — a body scaled with a CSS transform already reports transformed rects; the frame never scrolls internally) as a signal, and draw the preview in the PARENT (portaled, `position: fixed`, `pointer-events: none` so hovering the preview still hovers the link). Place it ABOVE the target, left-aligned: the arrow cursor covers down-right of its hotspot, so a pill under the link sits under the pointer. Verify with a real pointer hover in a browser (a real pointer drives `:hover`) and in the installed app — the mock's event path proves nothing here. A hover card is a WINDOW-wide surface: mount it once at the app root, never inside the pane that first needed it (entry 80).
+**Trigger:** a feature needs to know what the pointer is on INSIDE a `sandbox="allow-same-origin"` frame with no `allow-scripts` (a hovered link's URL, a hovered image, "is the pointer over the quote?"), and the obvious move is `frameDoc.addEventListener("mouseover", …)` from the parent. That listener fires in Chromium (the browser mock goes green) and NEVER in WKWebView (section 6's click trap) — the parent also gets no `mousemove` while the pointer is over the frame, so there is no event path at all.
+**Discrimination:** rendering state is not an event. The engine maintains `:hover` on the frame's elements with or without scripts, and the hover chain climbs into the OWNER `<iframe>` element in the parent document — so `frame.matches(":hover")` and `frame.contentDocument.querySelectorAll("a[href]:hover")` are plain same-origin DOM reads that work in both engines. A `title` attribute is the other event-free option (a native tooltip via default UI) but arrives after ~1 s in system styling, and a `title` on the IFRAME itself surfaces as a stray tooltip over the whole body (such as "Email content") — use `aria-label` for the frame's accessible name.
+**Action:** a module-level poll (≈80 ms, started when a frame mounts, stopped when none is left) checks `frame.matches(":hover")` per frame and queries the hovered anchor only inside a hovered one; publish the target AND its box (`anchor.getBoundingClientRect()` + the frame's rect — a body scaled with a CSS transform already reports transformed rects; the frame never scrolls internally) as a signal, and draw the preview in the PARENT (portaled, `position: fixed`, `pointer-events: none` so hovering the preview still hovers the link). Place it ABOVE the target, left-aligned: the arrow cursor covers down-right of its hotspot, so a pill under the link sits under the pointer. Verify with a real pointer hover in the browser pane (`computer hover` drives `:hover`; coordinates = CSS px × screenshot-frame/`innerWidth`) and in the installed app — the mock's event path proves nothing here. A hover card is a WINDOW-wide surface: mount it once at the app root, never inside the pane that first needed it (entry 80).
 
 ## 18. The native context menu's "Copy Link" copies the REWRITTEN href — fix it at the MENU, in the app process
 
@@ -328,10 +357,11 @@ activating the app to "make it render" steals focus (never). A visible-but-behin
 window (`orderBack`) DOES lay out — that's the normal background-relaunch state and it
 verifies fine.
 **Action:** don't debug rendering there. Build a BROWSER HARNESS of the web layer: esbuild
-the real UI modules with the native bridge stubbed (a small harness entry file plus a build script), serve it locally, drive it in a browser, spy on
+the real UI modules with the native bridge stubbed (for example a `web/dev/harness.ts` +
+`build-harness.sh`), serve it locally, drive it in a browser, spy on
 bridge messages by replacing `window.webkit.messageHandlers.<name>.postMessage`. Reproduce
 and fix there, rebuild the app, then confirm with ONE eval once the window is visible
-(a background relaunch puts it on screen behind other windows).
+(a `--relaunch` puts it on screen behind other windows).
 
 ## 20. Escape "does nothing" in a text field — macOS autocorrect's bubble ate it
 
@@ -347,7 +377,7 @@ keydown. Synthetic events never raise the bubble, which is why every headless ch
 passes. A Chromium harness never shows it either.
 **Action:** the standing rule, applied at the element factory: every `input`/`textarea`
 the app creates gets `autocorrect="off" autocapitalize="off" autocomplete="off"
-spellcheck="false"` (in the app's element-building helper), and a helper stamps the same on
+spellcheck="false"`, and a helper stamps the same on
 fields a library builds (CodeMirror's find panel → `disableAutocorrect(panel)` the
 first time the panel appears). Keep a shell-side fallback for Escape anyway
 (`WKWebView.cancelOperation(_:)` → push an `escape` event) — it costs one override.
@@ -434,7 +464,7 @@ worst case: they booted at launch, so EVERY later change is invisible to them.
 **Discrimination:** the same symptom inside ONE window is not this — that is a read that
 is not reactive (section 28); test by flipping the setting and looking at the SAME window
 first. When both could apply, fix both: they stack (fixing only
-this one can ship a "fix" that changes nothing).
+this one ships a "fix" that changes nothing).
 **Action:** (1) the backend's pref-write command broadcasts `prefs:changed <key>` to every
 window after the write; (2) each store registers ONE listener (inside its hydrate
 function, guarded by a module flag) that re-runs hydrate for its own key; (3) the ECHO
@@ -462,7 +492,7 @@ callback body are not. A helper called inside `createMemo` / `createEffect` is t
 `<span>{renderItem(m)}<Show when={ui.showKeys() && keyOf(m.id)}><kbd>…</kbd></Show></span>`.
 Then verify in the FAILING ORDER: build the surface first, flip the setting after, and
 flip it back — a probe that flips the setting before the surface is ever built passes on
-the broken code (that is how a wrong fix ships twice before the real cause is found).
+the broken code, so a fix can ship twice before the real cause is found.
 
 ## 29. Third-party HTML on a THEMED paper: text that declares its color but no background disappears — measure contrast per element, never force white or invert
 
@@ -494,8 +524,8 @@ artwork on a transparent PNG.
 
 ## 30. "Settings opens ready to search" in a web UI: focus on every show, and hand a stray keystroke to the field WITHOUT swallowing it
 
-**Trigger:** you are implementing the behavior that Settings search is focused on open and typing
-anywhere reaches it in an in-window web overlay or a web-rendered Settings window — open it, click
+**Trigger:** you are implementing the pattern (Settings search is focused on open; typing
+anywhere reaches it) in an in-window web overlay or a web-rendered Settings window — open it, click
 a section, press a letter: nothing in the field = not done.
 **Discrimination:** `autofocus` runs once per element creation — enough only when the panel is
 re-created per open; a panel kept mounted needs the focus call on every show. Do NOT re-dispatch or
@@ -517,8 +547,8 @@ event's `defaultPrevented` (must be false).
 
 **Trigger:** a ⌘-chord the web UI registers "does nothing", or does something the page never
 asked for — ⌘A selects all the page's TEXT, ⌘W closes the window, ⌘Z undoes typing — while the
-same chord works in some other state of the UI (e.g. in a mail app, ⌘A selected the list's rows only until
-an email was clicked; then it selected page text).
+same chord works in some other state of the UI (e.g. in a mail app, ⌘A selects the list's rows only until
+an email is clicked; then it selects page text).
 **Discrimination:** WKWebView's `performKeyEquivalent:` hands the key to the web content FIRST;
 only when the page's `keydown` did not call `preventDefault` does WebKit re-send it to
 `[NSApp mainMenu]`, where a predefined item (Edit → Select All, Undo, Close) or any item with that
@@ -528,7 +558,7 @@ another pane (opening an email → focus moves to the reading pane) silently rem
 accelerator or a missing ACL grant looks different: those fail in EVERY state.
 **Action:** (1) prove which side handled it — `window.addEventListener("keydown", e => console.log(e.key, e.metaKey, e.defaultPrevented), true)`,
 press the chord in the failing state: the event arrives with `defaultPrevented === false`; (2) find
-the gate in the dispatcher (the dispatcher's active-contexts resolver; the action's `contexts`),
+the gate in the dispatcher (its active-contexts function; the action's `contexts`),
 and register the action for every pane where its verb makes sense — a list act like select-all
 belongs to the list AND the reading pane, like every mail verb; (3) keep `skipWhenTyping` (or the
 equivalent) so the chord still stands down inside inputs, where the native menu action IS what the
@@ -547,8 +577,8 @@ even when the fix is in; only real typing (or a real NSEvent key through the win
 **Action:** (1) in `applicationWillFinishLaunching` — before the first web view, which a Finder
 open creates before didFinishLaunching — set `WebContinuousSpellCheckingEnabled = true`, and
 `WebAutomaticSpellingCorrectionEnabled`, `WebAutomaticTextReplacementEnabled`,
-`WebAutomaticQuoteSubstitutionEnabled`, `WebAutomaticDashSubstitutionEnabled` = false (the
-no-autocorrect rule); (2) **the setting must switch WebKit itself, not only the attribute** —
+`WebAutomaticQuoteSubstitutionEnabled`, `WebAutomaticDashSubstitutionEnabled` = false (no
+autocorrect); (2) **the setting must switch WebKit itself, not only the attribute** —
 turning `spellcheck` off on the element leaves every squiggle already drawn. WKWebView answers only `toggleContinuousSpellChecking:` (no
 `isContinuousSpellCheckingEnabled` / setter — probed); read the live state by validating a menu
 item with that action — `let item = NSMenuItem(title: "", action: sel, keyEquivalent: "");
@@ -565,8 +595,7 @@ pre-batch selection). What works (measured): per visible line, `sel.collapse(lin
 task, restore the saved anchor/focus in the NEXT task (`setTimeout 0` each) — WebKit checks the whole
 line it left, and CodeMirror never adopts the parked selection (head read back unchanged mid-walk).
 Guard it: a capture `keydown` / `mousedown` listener restores the selection first, abort when the doc
-changes, skip when there is no selection to restore. **Unfocused tests LIE here (symptom: flicker, and the cursor position
-jumps around):** CodeMirror ignores selectionchange while it lacks focus,
+changes, skip when there is no selection to restore. **Unfocused tests LIE here:** CodeMirror ignores selectionchange while it lacks focus,
 so every headless run showed the caret steady — focused, it adopted each parked line (caret 7 → 2 → 543
 → 331, syntax revealed line by line). Fix: `EditorState.transactionFilter` returning `[]` for
 `!tr.docChanged && tr.isUserEvent("select")` while a `parking` flag is set; any key/click ends the walk and
@@ -576,8 +605,7 @@ REAL click — assert `view.hasFocus === true` first, then sample the head every
 And the native toggle reaches only the ONE web
 view it is sent to — toggle every OTHER view twice so its content process gets the state.
 
-**A walk must never START while the user types (symptom: the cursor
-jumps while typing).** *Trigger:* any code that moves the DOM selection on a timer in a WKWebView editor.
+**A walk must never START while the user types.** *Trigger:* any code that moves the DOM selection on a timer in a WKWebView editor.
 *Discrimination:* a `keydown` guard looks sufficient and passes every Chromium test — but in
 WKWebView a key press is TWO messages from the UI process, `keydown` and then the text insertion,
 so a timer can fire BETWEEN them: the guard has already run, the walk parks the caret, and the
@@ -590,8 +618,7 @@ typing while a recheck is requested every 60 ms → 0 walks and every letter con
 interrupted mid-park by a dispatched `beforeinput` (wrap `Selection.prototype.collapse` to catch the
 parked moment) → selection restored immediately.
 
-**The parked caret is DRAWN, and the wheel is input too (symptom: while scrolling with the scroll
-wheel, the cursor appears and jumps around the file).** *Trigger:* a walk like the one above runs after a scroll
+**The parked caret is DRAWN, and the wheel is input too.** *Trigger:* a walk like the one above runs after a scroll
 (e.g. 400 ms after each `viewportChanged`), or the report is a caret flickering line to line with no key
 pressed. *Discrimination:* the `transactionFilter` keeps the EDITOR's caret home, so every check of
 `state.selection` passes; but the browser draws its own caret wherever the DOM selection sits, and with no
@@ -606,7 +633,7 @@ never a class or style on `contentDOM` / `view.dom`, whose attributes CodeMirror
 park and removed after the last restore's task and in the guard. Measured: the caret stays hidden under half a
 second, 1.2 s after the wheel stops. Guard: an end-to-end test (real wheel flicks with 550 ms
 pauses, fails when a caret is drawn off the editor's head or a walk starts within 1.2 s of a wheel) plus
-a source test (no `sel.collapse(` outside the walk).
+a unit test (no `sel.collapse(` outside the walk).
 
 ## 33. The standard macOS spelling tools in a WKWebView editor — panel, Check Document Now, grammar
 
@@ -694,25 +721,25 @@ and read the active section back.
 - **Trigger:** you syntax-check the page's `type="module"` scripts from the shell before a build.
 - **Discrimination:** plain `node --check` passed a file with an extra `}` while WebKit reported "SyntaxError: Parser error" and the whole page (every module importing it) stayed blank; the guard only said "guard missing".
 - **Action:** check modules as modules: `node --input-type=module --check < file.js` for every file under the web folder; when a page is blank, `import('./js/<m>.js').catch(String)` each module from an eval to find the one that fails.
-- **Make it a test, not a habit:** a second `let editTimer` added to a function that already had one blanked EVERY window of the app (the build's guard reported "guard missing" on every view). Run the module check from the unit tests (`WebUIGuardTests.testEveryWebScriptParses`: `Process` running node on each `js/*.js`, looking in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin`, skipped if none), so `swift test` fails before a build can ship it. Before adding a timer or helper name to a big view function, `grep -nw '<name>'` the file.
+- **Make it a test, not a habit:** a second `let editTimer` added to a function that already had one can blank EVERY window of an app (the build's guard reported "guard missing" on every view). Run the module check from the unit tests (a test using `Process` to run node on each `js/*.js`, looking in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin`, skipped if none), so `swift test` fails before a build can ship it. Before adding a timer or helper name to a big view function, `grep -nw '<name>'` the file.
 
 ## 39. `null` printed on the page: EVERY DOM insert method writes the word, not just `append`
 
 - **Trigger:** a view builds children with `cond ? el : null` and passes them to `append`, `prepend`, `replaceChildren`, `before`, `after` or `replaceWith`; the page shows a stray "null" (or "nullnull").
-- **Discrimination:** Patching only `append` after the third report failed; the fourth came from `replaceChildren(…, flagsCard(…) /* null when clean */)`. Patching the one method in the screenshot is the failure mode.
+- **Discrimination:** A fix that patched only `append` after the third report met a fourth from `replaceChildren(…, flagsCard(…) /* null when clean */)`. Patching the one method in the screenshot is the failure mode.
 - **Action:** one patch at the top of the shared UI module, for `Element.prototype` AND `DocumentFragment.prototype`, over all six methods: `proto[m] = function (...kids) { return native.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false)); }`. Guard it twice: a source test that lists the six names, and the layout guard failing on any text node equal to "null"/"undefined" in every view — which only works when every screen has a sample in the guard.
 
 ## 40. What a person typed must live in page STATE, not in the field — a redraw rebuilds the field from the saved record
 
 - **Trigger:** a screen with editable fields also has actions that redraw it (approve a finding, clean an image, refresh a list).
-- **Discrimination:** an edited name went back to the original after an action like "Approve": the redraw rebuilt the field from the saved record. Saving on every keystroke is not the fix (it can commit half-typed values).
+- **Discrimination:** the edited repo name went back to the original after "Approve": the redraw rebuilt the field from the saved project. Saving on every keystroke is not the fix (it can commit half-typed values).
 - **Action:** a per-screen form object in the view's state (`st.approveForm = { owner, repo, vis }`, keyed by the record so another record starts fresh), fields built FROM it with `oninput` writing back; reset clears it. A source test pins the pattern.
 - **State is not storage:** the same fields were typed, "Save Progress" showed ✅, and after a restart they were gone: they lived only in `st`, and the save stored WHERE the user was, not WHAT they typed. So the form object must also reach disk while the user types; see item 42. Half-typed values are fine to store as long as the record is a draft (nothing is published until the final action).
 
 ## 41. Nothing blinks: a redraw keeps what is on screen, a late answer updates only its own card
 
 - **Trigger:** a view's `draw()` rebuilds its window (`clear(root).append(…)`, `root.innerHTML = …`), a card loads something slow (an AI suggestion, a scan, a network call) and then calls the page's `draw()`, or an action replaces the page with `working("…")` until it is done. Symptom: the page flashes, pictures reload, a glow or spinner jumps, a scrolled list snaps to the top, a README goes back to "Loading…".
-- **Discrimination:** In one approve screen, a card's late suggestion arrived and called `draw()`; the screen started over with its spinner and a second scan, so the whole page blinked. Fixing that one card was not enough: the same blink was in every window, because every redraw rebuilt the DOM from scratch. Treat "no blinking" as a rule for every view. A skeleton the first time data arrives is fine; a spinner in place of content already seen is the defect. A DOM-morphing library is the wrong fix when listeners are closures added by `h()`: morphing keeps the OLD nodes with the OLD closures.
+- **Discrimination:** In one app's Approve screen, an About card's suggestion arrived and called `draw()`; Approve started over with its "Checking everything once more…" spinner and a second scan, so the whole page blinked. Fixing that one card was not enough: the same blink was in every window, because every redraw rebuilt the DOM from scratch. A skeleton the first time data arrives is fine; a spinner in place of content already seen is the defect. A DOM-morphing library is the wrong fix when listeners are closures added by `h()`: morphing keeps the OLD nodes with the OLD closures.
 - **Action:** in the shared UI module:
   1. `steady(root, ...tree)` replaces `clear(root).append(...)` in EVERY top-level draw (and any sub-pane that redraws, such as the Settings pane and nav). Before the swap it records: `img[src]` / `video[src]` by tag + src, `root.getAnimations({ subtree: true })` currentTime keyed by `animationName | pseudoElement | tag.className`, every element with `scrollTop || scrollLeft` by child-index path, and the focused input/textarea with its selection. After the swap it moves the OLD media nodes into the new tree (copying the new attributes, so nothing reloads, not even `loading="lazy"`), sets each matching new animation's `currentTime` (glows carry on, and a finished one-shot fade-in stays finished instead of replaying), and restores scroll and focus when the node at that path has the same tag + className.
   2. `busyOver(holder, textOrWorkingEl)`: the page stays, `.busy-over > :not(.busy-pill) { opacity: .45; pointer-events: none }`, with a sticky working pill prepended. Keep it in state (`st.busy`, marked `.over`) and re-apply it after every `draw()` while the action runs, so a redraw mid-action keeps the pill; views that used to `return st.busy` skip it when `.over`.
@@ -735,7 +762,7 @@ and read the active section back.
 ## 43. `evaluateJavaScript` probes share ONE global scope, and a Promise result is an error
 
 - **Trigger:** you verify a WKWebView page from outside with repeated `evaluateJavaScript` calls (an app's `eval` URL hook, a test harness), and a later probe returns a stale value, nothing, or an "unsupported type" error.
-- **Discrimination:** WebKit runs each call as a classic script in the page's global lexical scope. A top-level `const f = …` in probe 2 throws `SyntaxError: Can't create duplicate variable: 'f'` when probe 1 declared it too, and the whole probe does nothing. That can make a field look stuck for several inputs in a row while the app is fine, or let a probe step that NEVER ran "pass" on the previous step's state; so a step that plants state must assert the state is there before it acts. A probe whose last expression is a Promise (`import(...).then(...)`) fails with `WKErrorDomain Code=5 "JavaScript execution returned a result of an unsupported type"`. Before you call either one a bug, check the raw error text your harness wrote.
+- **Discrimination:** WebKit runs each call as a classic script in the page's global lexical scope. A top-level `const f = …` in probe 2 throws `SyntaxError: Can't create duplicate variable: 'f'` when probe 1 declared it too, and the whole probe does nothing. That can make a field look stuck for several inputs in a row while the app is fine, or leave a long-standing probe step that NEVER ran, its "pass" being the previous step's state; so a step that plants state must assert the state is there before it acts. A probe whose last expression is a Promise (`import(...).then(...)`) fails with `WKErrorDomain Code=5 "JavaScript execution returned a result of an unsupported type"`. Before you call either one a bug, check the raw error text your harness wrote.
 - **Action:** wrap every probe in an IIFE (`(() => { const f = …; return …; })()`) or use `var`. For async answers, start the work and stash the result (`….then(r => { window.__r = JSON.stringify(r) }); 1`), then read `window.__r` in a second call. Or use `callAsyncJavaScript` in native code, which awaits a Promise. Every probe returns the preconditions it relied on next to its result.
 
 ## 44. A celebration that plays ONCE through redraws: pin Web Animations to one start time
@@ -747,26 +774,26 @@ and read the active section back.
 ## 45. A view that throws while drawing freezes the LAST screen: a finished run looks stuck forever
 
 - **Trigger:** a progress screen (a spinner, stages, a running clock) stays up after the work behind it is done, and its Stop / Cancel button "does nothing". Or you write a view function that shows a remembered value at once and calls helpers to finish it.
-- **Discrimination:** it looks like a hung backend, but read the signals first. The native side is idle (`sample <pid> 2` shows no app frames), the output is on disk, and the page still answers an eval, so JS is not hung either. The page's clock froze at the moment the work ended, so the reply DID arrive and the code after the `await` ran (it cleared the ticker). What failed is the redraw after it. The usual cause is a `const helper = () => …` called above its definition inside the same view function. That is a temporal-dead-zone ReferenceError that fires only on the branch that calls it early. In one case, it was a remembered value shown after an "empty" check. So every quick test passed, and the error was an unhandled rejection nobody saw. Stop looked dead because it only stopped the worker, which had already finished.
+- **Discrimination:** it looks like a hung backend, but read the signals first. The native side is idle (`sample <pid> 2` shows no app frames), the output is on disk, and the page still answers an eval, so JS is not hung either. The page's clock froze at the moment the work ended, so the reply DID arrive and the code after the `await` ran (it cleared the ticker). What failed is the redraw after it. The usual cause is a `const helper = () => …` called above its definition inside the same view function. That is a temporal-dead-zone ReferenceError that fires only on the branch that calls it early. For example, "a README seen before" after a "No README yet" check. So every quick test passed, and the error was an unhandled rejection nobody saw. Stop looked dead because it only stopped the worker, which had already finished.
 - **Action:**
   - (1) Reproduce, don't reason: collect errors in the page with an eval that installs `error` / `unhandledrejection` listeners, then replay the flow. The stack names the line.
   - (2) Fix at the call site: call helpers only below their definitions.
   - (3) Fix the class: the view's `draw()` wraps building the step in try/catch and renders a `.page-error` banner (the message plus Reload), never leaving the old screen up. The layout guard fails on any `.page-error`.
   - (4) Stop ends the run on the page FIRST (clear the ticker, drop the run state, redraw), then asks native to kill the worker.
-  - (5) Add a guard demo that ENDS the run from the state that broke it (every path that reaches it), and assert the progress card is gone.
+  - (5) Add a guard demo that ENDS the run from the state that broke it (every path: new and linked), and assert the progress card is gone.
   - (6) Test end to end with a stand-in worker. Put a fake CLI on `PATH` for a second app instance started with `open -n --env PATH=… --env <APP>_HOME=<scratch store>`.
 
 ## 46. A module the entry module imports must not READ the entry's exports while it loads: every window goes blank
 
 - **Trigger:** every window of the app is blank at once, or the layout guard reports "guard missing" on every view, right after you added a top-level line like `const DEMO = query.demo === "x"` to a module that `main.js` imports (and that imports `{ query }` from `main.js`).
-- **Discrimination:** it parses fine (`node --input-type=module --check` passes, `testEveryWebScriptParses` passes), so it is not item 38. ES module cycles evaluate the imported module FIRST, so `main.js`'s `export const query = …` is still in its temporal dead zone: the top-level read throws a ReferenceError and the whole graph fails to load. The same import used INSIDE a function is fine (it runs after `main.js` finished).
-- **Action:** at a module's top level, read only what it owns: `new URLSearchParams(location.search)` instead of the entry's `query`, or move the read into the function that needs it. Note the rule in the project's contributor notes. The layout guard catches it (every view fails), so always run the full guard after touching module tops.
+- **Discrimination:** it parses fine (`node --input-type=module --check` passes, and so does the module parse test), so it is not item 38. ES module cycles evaluate the imported module FIRST, so `main.js`'s `export const query = …` is still in its temporal dead zone: the top-level read throws a ReferenceError and the whole graph fails to load. The same import used INSIDE a function is fine (it runs after `main.js` finished).
+- **Action:** at a module's top level, read only what it owns: `new URLSearchParams(location.search)` instead of the entry's `query`, or move the read into the function that needs it. Note the rule in the project's docs. The layout guard catches it (every view fails), so always run the full guard after touching module tops.
 
 ## 47. A field's caret is drawn ONCE, then never again: a positioned field above a scroll container with no stacking context
 
-- **Trigger:** "the cursor blinks once then disappears", "I can't click into X", "Tab doesn't reach X", while focus checks say X IS focused (`document.activeElement`, the AX focused element) and typing still lands in it. Above all on a screen whose content below the field is long (in a mail composer, for example: a forward carries the whole original email, so the body always scrolls; a new message's short body never showed it).
+- **Trigger:** "the cursor blinks once then disappears", "I can't click into X", "Tab doesn't reach X", while focus checks say X IS focused (`document.activeElement`, the AX focused element) and typing still lands in it. Above all on a screen whose content below the field is long (for example, an email composer where a forward carries the whole original email, so the body always scrolls; a new message's short body never shows it).
 - **Discrimination:** not a focus bug, so no focus fix helps (explicit Tab handling, an inert preview frame and an activation repair all fail). A headless or OFFSCREEN WKWebView is never the active window and draws NO caret at all, so every probe "passes"; a DOM / focus log records focus, never paint. The cause is WebKit's repaint: a field inside a POSITIONED box (`position: relative`, here the anchor of an autocomplete dropdown) above a sibling scroll container (`overflow: auto`) that has NO stacking context of its own gets its caret painted once and never repainted. A sibling field that is not inside a positioned box (the Subject) blinks normally in the same window.
-- **Action:** give the SCROLLER its own stacking context: `isolation: isolate` (no layout change; `will-change: transform` or `position: relative; z-index: 0` measured the same). A stacking context on the FIELD's box (`z-index`, `will-change` there) did NOT fix it. Don't add isolation to every scroller blindly: a `position: fixed` popup rendered inside an isolated scroller can no longer stack above later siblings. Guard it with a CSS-scanning test on that rule. **Measure in the installed, ACTIVE app:** drive it with any automation tool and diff 4 screenshots 0.2 s apart (a 3-4 px column at the field's edge is the caret). To find which CSS property matters, ship ONE temporary build whose suspects are switches read from a prefs row (`<html data-dbg>` + CSS), then flip them between runs instead of rebuilding per guess.
+- **Action:** give the SCROLLER its own stacking context: `isolation: isolate` (no layout change; `will-change: transform` or `position: relative; z-index: 0` measured the same). A stacking context on the FIELD's box (`z-index`, `will-change` there) did NOT fix it. Don't add isolation to every scroller blindly: a `position: fixed` popup rendered inside an isolated scroller can no longer stack above later siblings. Guard it with a CSS-scanning test on that rule. **Measure in the installed, ACTIVE app:** drive it with an automation tool and diff 4 screenshots 0.2 s apart (a 3-4 px column at the field's edge is the caret). To find which CSS property matters, ship ONE temporary build whose suspects are switches read from a prefs row (`<html data-dbg>` + CSS), then flip them between runs instead of rebuilding per guess.
 
 ## 48. Contenteditable / inline-edit fields must NEVER commit on `blur` — WebKit fires synthetic blurs on menu dismissal, window focus shifts, and first-responder handoffs
 
@@ -790,7 +817,7 @@ and read the active section back.
   headless test pane rejects them too, so a "works on click" check proves nothing about the automatic path. Inside a
   gesture, a one-shot `copy` listener calling `clipboardData.setData("text/html", …)` works, but WebKit re-serializes
   that HTML (computed inline styles, a `<meta charset>` head) before it reaches the pasteboard: links survive, your exact
-  markup does not. A view that rewrote its links (for example, every link pointed at a private `app-open://` scheme) copies the
+  markup does not. A view that rewrote its links (for example, every email link pointed at a private `app-open://` sink) copies the
   rewritten href unless the copy rebuilds the HTML with the real targets.
 - **Action:** automatic copies go through native code: a command that writes `NSPasteboard.general` on the main thread. A copy the app owns (⌘C over a sandboxed frame) writes text/plain AND
   text/html with every anchor pointed at its real target, and the receiving editor decodes any private href that still
@@ -799,13 +826,13 @@ and read the active section back.
 ## 50. Probing a real page: overlays win `elementFromPoint`, framework nodes must not be removed, and `takeSnapshot` sees a hidden window
 
 - **Trigger:** a WKWebView probe checks that a control is on top, clears old state between steps, or needs a picture of
-  an interactive state that a simple load-wait-shoot screenshot tool cannot reach.
+  an interactive state that a simple load-wait-screenshot tool cannot reach.
 - **Discrimination:** (1) a launch animation or splash covering the window for its first seconds makes
-  `elementFromPoint` return the overlay (e.g. the splash's grid `DIV`), which reads as "the button is covered"; (2) deleting toast
+  `elementFromPoint` return the overlay (`DIV.boot-grid`), which reads as "the button is covered"; (2) deleting toast
   or list nodes the framework rendered (`el.remove()` on a Solid `<Show>` child) leaves the framework writing into the
   detached node, so the NEXT state looks missing; (3) `WKWebView.takeSnapshot(with:)` works on a titled window that was
   never ordered on screen, so no window has to appear for a picture.
-- **Action:** wait for the overlay to leave (e.g. `!document.querySelector('.boot-splash')`) before any on-top check; never remove
+- **Action:** wait for the overlay to leave (`!document.querySelector('.boot')`) before any on-top check; never remove
   framework nodes, assert on content unique to each step instead; for a picture, call `takeSnapshot` with a
   `WKSnapshotConfiguration.rect` around the control, write the PNG to the scratchpad behind an env var
   (`PROBE_SNAPSHOT=<png>`), and Read it. **Two traps in that picture:** a never-shown window runs no
@@ -847,7 +874,7 @@ and read the active section back.
 
 **Trigger:** a test replaces `window.webkit.messageHandlers.<name>.postMessage` to catch a side-effecting call (clipboard, Finder, a native menu) before it reaches native.
 **Discrimination:** the page posts `JSON.stringify({ id, type, ...params })`, a STRING. A stub that tests `m.type` sees `undefined`, matches nothing, forwards everything, and the real side effect happens: a Copy-button test can overwrite the real clipboard that way.
-**Action:** `const m = JSON.parse(raw)` first; for the stubbed type, record it and RETURN (never call the original). To fake a native reply to a `call()`, answer through the receive hook: `window.__bridgeRecv({ id: m.id, ok: true, data: { … } })` (e.g. the item a native context menu would return).
+**Action:** `const m = JSON.parse(raw)` first; for the stubbed type, record it and RETURN (never call the original). To fake a native reply to a `call()`, answer through the receive hook: `window.__nativeRecv({ id: m.id, ok: true, data: { … } })` (e.g. the item a native context menu would return).
 
 ## 56. Spelling squiggles live on the TEXT NODE, and `spellcheck="false"` is read per line
 
@@ -858,7 +885,7 @@ a checked line it does not, because WebKit checks the paragraph the selection le
 **Action:** marks are attached to the text node, so give that text a NEW element: a framework that re-parents the same
 text node into a different element (CodeMirror after a mark's `tagName` changes) clears them; a text node replaced
 behind the framework's back also clears them but breaks the framework's view (never do that). Verify with
-page-pixel snapshots (`WKWebView.takeSnapshot`), not the DOM: markers are not in the DOM.
+page pixels (a `takeSnapshot` of the web view), not the DOM: markers are not in the DOM.
 
 ## 57. Escape key dismissal for WKWebView modals / lightboxes requires both a capture-phase `window` listener and an AppKit `keyCode == 53` bridge, plus `.blur()` on the trigger when closing
 
@@ -931,7 +958,7 @@ the user's own action bumps (a job started before the user acted gives up).
 ## 62. Headless probe hygiene for a browser-mock build under real WebKit
 
 *Trigger:* writing or extending a Swift probe that drives the mock app in an off-screen WKWebView. *Discrimination:*
-each item below cost a failed run; most failures were the probe, not the app, so read these before
+each item below has cost a failed run; most failures were the probe, not the app, so read these before
 blaming the code. *Action:*
 - Steps as `web.callAsyncJavaScript(body, in: .page)` so a step can `await`; wrap each body in
   `try { … } catch (e) { return 'threw: ' + e.message }` so an exception names itself instead of "A JavaScript
@@ -939,7 +966,7 @@ blaming the code. *Action:*
 - `cfg.websiteDataStore = .nonPersistent()`: the mock saves its prefs in localStorage, and a template made by the last
   run changed the next run's results.
 - Stub `navigator.clipboard.writeText` before any copy: a mock that "writes the clipboard" writes the Mac's REAL
-  pasteboard (`CFPasteboardSetExpirationDate` in the output is the tell).
+  pasteboard (a probe can overwrite the real clipboard; `CFPasteboardSetExpirationDate` in the output is the tell).
 - In a Swift `"""` string a JS regex escape needs two backslashes (`/\\s+/`, `/\\?/`); one is a Swift compile error
   that also shows as "cannot convert String to (String, String)" on the step array.
 - A bare key in a Gmail-style keymap waits the sequence beat (~350 ms) before it runs: sleep past it.
@@ -949,8 +976,8 @@ blaming the code. *Action:*
 - Write the composer's state through its editor (`.ProseMirror`'s `.editor`), not synthetic `beforeinput` events,
   which WebKit doesn't route for synthetic input.
 - A selector for a LIVE popup can also match an inert example of it on a Settings page that shares its class
-  (a suggestion-list selector matched the Settings example, so a "list is open" step passed with no
-  list open). Exclude the example (`.suggest:not(.example)`) in every probe selector for a popup.
+  (for example, `.tpl-suggest` matched the Settings example, so a probe's "list is open" step passed with no
+  list open). Exclude the example (`.tpl-suggest:not(.example)`) in every probe selector for a popup.
 
 ## 63. Key handlers key off STATE, never `e.target`; element handlers skip keys the app already handled
 
@@ -968,7 +995,7 @@ blaming the code. *Action:*
   2. Element handlers return early on `e.defaultPrevented`, and a list item answers Enter only, never Space when Space
      is a global shortcut.
   3. Test both from a running instance with stubbed writes: focus an item, dispatch the key on IT, and call the native
-     forward hook (e.g. `__app.escape()`), then read the state.
+     forward hook (for example `window.app.escape()`), then read the state.
 
 ## 64. What makes the WebKit graphics process ("<App> Graphics and Media") busy, and how to measure it
 
@@ -991,18 +1018,18 @@ blaming the code. *Action:*
      `ctypes.CDLL("/usr/lib/libSystem.B.dylib").responsibility_get_pid_responsible_for_pid(pid)` == the app's pid;
      sample with `top -l 4 -s 3 -pid … -stats pid,cpu` and drop the first sample.
   2. Find the culprit by switching ONE effect off at a time through an injected `<style>` (`display: none`, then
-     `animation: none`), 10 s per state, then put it back. Alternate A/B samples: media playback, content changes or the user's own
+     `animation: none`), 10 s per state, then put it back. Alternate A/B samples: playback, a track change or the user's own
      clicks swing the baseline by 5-10 points between runs.
-  3. Pause everything while unseen (the shell reports
+  3. Fix by pausing everything while unseen (the shell reports
      `NSWindow.didChangeOcclusionStateNotification` to the page).
 
 ## 65. A bar pinned with `position: sticky; bottom` inside a PADDED scroller
 
 *Trigger:* you dock a bar (actions, a footer) to the bottom of a scrolling pane with `position: sticky; bottom: …`, and
-the scroller has bottom padding (`.pane-body { padding: 4px 34px 34px }`). *Discrimination:* negative offsets
+the scroller has bottom padding (`.edx-prefs-body { padding: 4px 34px 34px }`). *Discrimination:* negative offsets
 and margins (`bottom: -34px; margin-bottom: -34px`) to cancel the padding left the bar 8–9 px above the pane's edge in
 real WebKit, and the gap looks like a layout bug. *Action:* while the bar is there the scroller drops its bottom padding
-(`.pane-body:has(.dock) { padding-bottom: 0 }`, WebKit supports `:has`), the bar sticks at `bottom: 0`,
+(`.edx-prefs-body:has(.edx-tpl-dock) { padding-bottom: 0 }`, WebKit supports `:has`), the bar sticks at `bottom: 0`,
 bleeds sideways with `margin: 0 -<side padding>`, and gets a `z-index` over cards that animate (`transform` makes them
 stacking contexts). Prove it with the pane made short (`max-height: 420px` on the scroller) so the form really scrolls:
 the bar's bottom equals the scroller's bottom at `scrollTop = 0` AND at the end. A pane that happens to fit proves
@@ -1054,7 +1081,7 @@ mid-session) cannot win this way: route its Esc through the app's own escape hoo
   `innerHTML`) records nothing, so ⌘Z inside the island is WebKit's no-op, and the app's history never hears the key
   unless the island forwards it. Edit ▸ Undo through the responder chain hits the same no-op. (2) Setting the selection
   inside a FOCUSED editable makes WebKit scroll it into view synchronously. Write a stale position and then the right
-  one in two steps, and the page has already jumped to the first (measured 1 076px); Chrome often hides
+  one in two steps, and the page has already jumped to the first (measured at 1 076px); Chrome often hides
   this.
 - **Action:** (1) the island's keydown takes ⌘Z / ⇧⌘Z (and ⌘Y), commits its own pending text, then runs the
   document's undo / redo; never rely on the native undo inside a script-filled editable. (2) Compute the final
@@ -1129,11 +1156,11 @@ mid-session) cannot win this way: route its Esc through the app's own escape hoo
 
 ## 74. A headless KEY hook must refuse any window that isn't a test window, inside the APP
 
-- **Trigger:** an app test hook that sends a real key press to "the frontmost window" (a `<scheme>://key` URL command, a `sendEvent`
+- **Trigger:** an app test hook that sends a real key press to "the frontmost window" (a `<scheme>://key` URL, a `sendEvent`
   helper), used by a test that first checks which document is in front.
 - **Discrimination:** the check and the key are two separate URL commands; the user (or another window) can come to
-  the front in between. In one real run the check passed, the user brought a real document forward, and a shortcut meant for a
-  scratch note typed text at the top of that real document. An eval can guard itself in the same JS
+  the front in between. For example: the check passes, the user brings their own note forward, and a key chord meant for a
+  scratch note types into the top of the user's real document. An eval can guard itself in the same JS
   run; a key press can't, so the guard has to live where the key is sent.
 - **Action:** the native key hook refuses unless the target window is the layout guard's own window, or its document
   AND folder are scratch paths (`/tmp`, `/private/tmp`, `/var/folders`, or none), and writes `refused: …` to its
@@ -1242,7 +1269,8 @@ to 100% every load and has none). **Discrimination:** the obvious script routes 
 (a) `input.value = "200%"` + an Enter `KeyboardEvent` on the combo box's `<input>` updates the text but opens the
 dropdown and leaves it open on screen; (b) `mousedown, mouseup, click` on the item picks the value but the trailing
 `click` re-opens the menu (`aria-expanded="true"`). A bare `.click()` does nothing (Closure listens to mousedown/up).
-And a working pick that the user can SEE (the menu flashes, the page jumps 100% → 200%) is still the defect: an automation like this should stay invisible to the user. **Action:**
+And a working pick that the user can SEE (the menu flashes, the page jumps 100% → 200%) is still the defect: automations should run
+headless, unseen by the user. **Action:**
 1. Find the control by id and wait for it (`#zoomSelect`, its `input` holding a value, `aria-disabled` not `true`),
    polling every 100 ms from a `.atDocumentEnd` user script, main frame only, path-gated to the one doc.
 2. Open: `mousedown` + `mouseup` (MouseEvent, `bubbles`, `cancelable`, `view: window`, `button: 0`, clientX/Y at the
@@ -1253,7 +1281,7 @@ And a working pick that the user can SEE (the menu flashes, the page jumps 100% 
    before step 2 and removed ~150 ms after the pick; a second `<style>` with `.kix-appview-editor { opacity: 0 !important; }`
    from the start until the value is set (+120 ms for the repaint), with a 15 s fail-safe that removes it anyway.
    Measured: the doc showed 1.3 s after launch, 0.8 s after a reload.
-4. Expose a `window.__myApp…(value)` function so a Settings change applies to the open page at once, and re-add the user
+4. Expose a `window.__setDocZoom(value)` function so a Settings change applies to the open page at once, and re-add the user
    script whenever its baked value changes (`removeAllUserScripts` wipes every script: keep them in ONE installer).
 5. Verify unseen: a MutationObserver counting menus that are visible AND `opacity != 0` during a live change must read 0;
    the input reads the value; `document.activeElement` is the text-event iframe.
@@ -1265,7 +1293,7 @@ And a working pick that the user can SEE (the menu flashes, the page jumps 100% 
 past" its own edge, often on one page only. *Discrimination:* `hidden` only hides scrollbars; the box is still a
 scroll container, so `scrollIntoView({block: "nearest"})` (its `inline` defaults to `nearest` too) scrolls it
 sideways to reach a row that is still off-screen. Measured: `#sidebar.scrollLeft` = 378 for the whole slide, the panel
-drew 378 px left of its own box, then snapped back when the transform ended. That is why it often shows on only the one page whose panel holds such a list. *Action:* (1) the clipping box gets `overflow: clip` (it cannot be
+drew 378 px left of its own box, then snapped back when the transform ended. *Action:* (1) the clipping box gets `overflow: clip` (it cannot be
 scrolled at all; `clip` on one axis with `auto` on the other turns into `hidden`, so use it on boxes that never
 scroll); (2) never call `scrollIntoView` in the app: one helper scrolls ONE named scroller up / down only, converting
 screen px to the scroller's own when it sits inside a scaled parent; (3) a check that greps the web layer for `.scrollIntoView(` and fails. Measure it in the app: sample
@@ -1278,12 +1306,13 @@ a whole view sliding. The user says elements "flicker" while it opens and closes
 DOM did not change. *Discrimination:* WebKit gives the container its own compositing layer only while the transition
 runs, so every start builds a fresh full-window layer whose tiles paint a beat late (cards blink), and the end tears it
 down again. Not a re-render, not a fit loop. *Action:* `will-change: transform` on the container ALWAYS, not only
-while animating; measure the idle cost after (in one app the idle CPU budget went 8.4% → 8.1%). A check asserts the
+while animating; measure the idle cost after (in one app the idle CPU share went 8.4% → 8.1%). A check asserts the
 computed `will-change` stays `transform` open and closed.
 
 ## 88. Inside a scaled container, `getBoundingClientRect` is scaled and `offsetWidth` is not: never mix them
 
-*Trigger:* a layout function measures inside an element that can carry `transform: scale()` (a scale-to-fit page column): title placement, "does it fit", a seek bar, a scroll-into-view. *Discrimination:* rects come back in
+*Trigger:* a layout function measures inside an element that can carry `transform: scale()` (a scale-to-fit page
+column): title placement, "does it fit", a seek bar, a scroll-into-view. *Discrimination:* rects come back in
 screen px (×0.79 while scaled), `offsetWidth` / `clientWidth` / `scrollTop` in the element's own px. Comparing one to
 the other makes "fits" decisions that flip when the scale returns to 1. A ratio of two rects, or two rects compared,
 is safe. *Action:* convert with `k = rect.height / el.offsetHeight` (works mid-transition), or compare rects with
@@ -1296,7 +1325,7 @@ whose values are `<button>`s (a clickable name or address), and a report like "t
 overlap", often blamed on a monitor's resolution. *Discrimination:* it is WIDTH, not resolution: it appears only once a
 button's text wraps. A `<button>` is always an inline-BLOCK in WebKit (`display: inline` is ignored), and an
 inline-block's baseline is its LAST line, so the row's label drops to the wrapped value's second line and WebKit's
-baseline track sizing then under-sizes the row: a mail header's To row drew 25 px into the From row at 280 px wide.
+baseline track sizing then under-sizes the row: an email header's To row drew 25 px into the From row at a 280 px header.
 A probe that only checks "label level with its text" passes, because the label IS level with the (last) line.
 *Action:* make the button `display: inline-flex` with ONE child span holding the text (`<button><span>text</span></button>`,
 the span `min-width: 0; overflow-wrap: anywhere`): a flex container's baseline is its first item's FIRST line, so the
@@ -1318,7 +1347,8 @@ also race `NSApp.currentEvent` across the XPC hop unless `WKWebView.mouseDown(wi
 `acceptsFirstMouse = true`, `mouseDown` calling `window?.performDrag(with: event)` and double-click `performZoom`)
 above the `WKWebView` across the top edge; (2) leave trailing/leading clearances (`trailingAnchor ... constant: -108`) or keep `height` above `top: 14px` whenever persistent upper-left/upper-right buttons sit inside that `34pt` band so native drag capture never swallows web button clicks (if a hidden Home toolbar reveals on top-edge hover, attach an `NSTrackingArea` to
 the drag strip to forward hover state); (3) cache `lastMouseDownEvent` in the `WKWebView` subclass so empty-canvas
-drags from JS can also invoke `performDrag`; (4) enforce `mouseDownCanMoveWindow` + `performDrag` in a static guard test.
+drags from JS can also invoke `performDrag`; (4) enforce `mouseDownCanMoveWindow` + `performDrag` in the repo's
+`tests/guard.sh`.
 
 ## 91. Update card state in place around embedded `<iframe id="...">` players — never re-render `innerHTML`
 
@@ -1330,13 +1360,13 @@ active video playback to pause and restart from `0:00` every time a state pill o
 *Action:* (1) give the button, perimeter card, and saved badge explicit IDs or classes (`.is-saved-spot`, `#spotSavedBadge`,
 `#spotSaveBtn`) and toggle attributes/classes in place inside the action handler while updating any list rows separately;
 (2) animate any perimeter highlight with compositor-only `opacity` on a `::before` pseudo-element (never looping `box-shadow`
-repaints); (3) lock it in a static guard test that fails if the toggle handler calls the full container renderer.
+repaints); (3) lock it in `tests/guard.sh` so static checks fail if the toggle handler calls the full container renderer.
 
 ## 92. Embedded `<iframe>` media keeps playing behind hidden views or closed windows — unload on hide, stop on `windowWillClose`
 
 *Trigger:* a web UI inside `WKWebView` hides a results/player view (`hidden = true` / `display: none`) on navigation back Home or into a loading state, or closes a window (`isReleasedWhenClosed = false`), and the user still hears embedded YouTube/media audio playing off-screen.
 *Discrimination:* flipping a JS state flag (`trailerPlaying = false`) or hiding an ancestor element with `display: none` does NOT stop an embedded `<iframe id="ytIframe">` in WebKit — the player stays mounted and keeps streaming audio. Likewise, AppKit windows with `isReleasedWhenClosed = false` keep `WKWebView` alive after `⌘W` / red-close.
-*Action:* (1) in `stopTrailer()`, send `pauseVideo`/`stopVideo`, set `frame.src = "about:blank"`, call `frame.remove()`, and clear the spotlight container when leaving Results or entering loading; (2) gate playback (`renderSpotlight()`, `syncMotionState()`, and `onReady`/`onStateChange` message listeners) on an explicit visibility predicate (`isTrailerVisibleOnScreen()` checking active view, `!hidden`, `!modalBlocking`, `windowVisible`, `!document.hidden`); (3) conform the window controller to `NSWindowDelegate` (`windowWillClose` → dispatch `stopTrailer`; `windowDidMiniaturize`/occlusion → dispatch `windowVisibility`); (4) guard `frame.src = "about:blank"`, `frame.remove()`, `isTrailerVisibleOnScreen`, and `windowWillClose` with a static guard test.
+*Action:* (1) in `stopTrailer()`, send `pauseVideo`/`stopVideo`, set `frame.src = "about:blank"`, call `frame.remove()`, and clear the spotlight container when leaving Results or entering loading; (2) gate playback (`renderSpotlight()`, `syncMotionState()`, and `onReady`/`onStateChange` message listeners) on an explicit visibility predicate (`isTrailerVisibleOnScreen()` checking active view, `!hidden`, `!modalBlocking`, `windowVisible`, `!document.hidden`); (3) conform the window controller to `NSWindowDelegate` (`windowWillClose` → dispatch `stopTrailer`; `windowDidMiniaturize`/occlusion → dispatch `windowVisibility`); (4) guard `frame.src = "about:blank"`, `frame.remove()`, `isTrailerVisibleOnScreen`, and `windowWillClose` in `tests/guard.sh`.
 
 ## 93. Forcing `spellcheck="true"` activates `-webkit-text-stroke: 5px transparent` and makes misspelled letters disappear inside `::spelling-error`
 
@@ -1344,11 +1374,11 @@ repaints); (3) lock it in a static guard test that fails if the toggle handler c
 *Discrimination:* not a foreground-equals-background CSS color bug (the letters vanish even over distinct callout backgrounds, and disappear only when underlined as misspelled). Sites that disable spellcheck by default (like Notion) sometimes pair `:where([data-content-editable-leaf][contenteditable=true][spellcheck=true]) { -webkit-text-stroke: 5px transparent; }` in their stylesheet; forcing `spellcheck="true"` via JS activates that rule, and on macOS 26 WebKit the `::spelling-error` paint pass drops the glyph fill when `-webkit-text-stroke` is non-zero.
 *Action:* (1) inject a persistent `<style>` alongside the spellcheck script setting `[data-content-editable-leaf][contenteditable="true"][spellcheck="true"], [data-content-editable-leaf] { -webkit-text-stroke: 0 !important; }`; (2) guard computed `getComputedStyle(el).webkitTextStrokeWidth === "0px"` in an off-screen `WKWebView` test.
 
-## 94. Guard binaries that compile app code must never instantiate a `.shared` manager that writes live Application Support files
+## 94. Guard binaries compiling an app's `ThemeManager`-style singleton must never instantiate `.shared` against live Application Support manifests
 
 *Trigger:* a standalone `tests/Guards` binary compiled by `swiftc` (without the host app's bundle ID) calls `ThemeManager.shared` to test CSS parsing or theme helpers.
 *Discrimination:* without the host app's bundle ID, `UserDefaults.standard` misses custom folder overrides (such as a shared themes folder), so `ThemeManager.shared.init()` scans the empty fallback folder, prunes every override-only theme, and overwrites the live `~/Library/Application Support/<App>/themes.json` manifest — silently wiping the user's active theme and UUIDs on the next launch.
-*Action:* keep pure CSS/parsing helpers (like a CSS-cleaning function) `static` so guard tests call them without instantiating `.shared` or touching live Application Support state.
+*Action:* keep pure CSS/parsing helpers (like `cleanStylusCSS`) `static` so guard tests call them without instantiating `.shared` or touching live Application Support state.
 
 ## 95. A tooltip inside a Settings card is cut off by a docked bar: draw it in the page's TOP layer
 
@@ -1368,22 +1398,22 @@ check).
 
 *Trigger:* a suggestion list anchored to the text caret (emoji `:name`, template `;word`, mentions) decides "below or
 above" from a constant like `const ROOM = 260`. *Discrimination:* the guess is wrong whenever rows wrap or the list is
-long, and it shows only near the window's bottom edge at a small window (for example at 1100 × 760).
+long, and it shows only near the window's bottom edge at a small window (the clip audit caught it at 1100 × 760).
 *Action:* place it in an effect AFTER it renders, from its real `offsetHeight` (one shared helper:
 `suggestTop(caretRect, height, viewH)`: below when it fits, else above, else the side
 with more room, clamped); cap `max-height: calc(100vh - 16px)` with `overflow-y: auto`, and scroll the active row into
 view on ↑/↓. Guard: a test that fails when a caret list has a `const ROOM` or skips the helper.
 
-## 97. Native macOS image drag-and-drop into `WKWebView` (file promises & Quick Access overlays)
+## 97. Native macOS image drag-and-drop into `WKWebView` (file promises & screenshot overlays)
 
-*Trigger:* dragging an image straight from a floating screenshot overlay (such as CleanShot X's Quick Access Overlay) or Finder promise source into a `WKWebView` editor inserts raw filename text, drops nothing, or silently ignores the drop even though HTML5 `paste` works.
+*Trigger:* dragging an image straight from a floating screenshot overlay (such as a screenshot tool's floating preview overlay) or Finder promise source into a `WKWebView` editor inserts raw filename text, drops nothing, or silently ignores the drop even though HTML5 `paste` works.
 *Discrimination:* WebKit's built-in drag handler recognizes plain files and HTML payloads, not `NSFilePromiseReceiver` promises (used by floating macOS screenshot overlays that generate the file only on drop) or arbitrary raw image pasteboard representations. Replacing `registeredDraggedTypes` wholesale breaks WebKit's own text/link drops.
 *Action:*
 1. On the `WKWebView` subclass, **append** `NSFilePromiseReceiver.readableDraggedTypes` plus `[.fileURL, .png, .tiff]` and image `UTType`s (JPEG, WebP, HEIC) onto the existing `registeredDraggedTypes` — never overwrite WebKit's defaults.
 2. In `draggingEntered` / `draggingUpdated`, return `.copy` when the pasteboard carries a file promise, image file URL, or raw image bytes; otherwise call `super`.
 3. In `performDragOperation`:
    - Handle **file URLs** with image extensions directly.
-   - Fulfill **`NSFilePromiseReceiver`** items asynchronously into a temporary directory before passing paths to the native save handler (note: CleanShot X delivers the image only once `receivePromisedFiles(atDestination:)` runs).
+   - Fulfill **`NSFilePromiseReceiver`** items asynchronously into a temporary directory before passing paths to the native save handler (note: screenshot overlays often deliver the image only once `receivePromisedFiles(atDestination:)` runs).
    - Fall back to **raw image bytes** (PNG, JPEG, WebP, HEIC, GIF, TIFF) from the pasteboard.
    - Convert drop coordinates with `y = bounds.height - local.y` so the web layer places the embed at the real drop line.
 4. Transcode TIFF/BMP payloads to PNG via `NSBitmapImageRep` (remember `import AppKit` in pure-Foundation service files) before saving attachments.
