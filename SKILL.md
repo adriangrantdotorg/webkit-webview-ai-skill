@@ -1269,8 +1269,7 @@ to 100% every load and has none). **Discrimination:** the obvious script routes 
 (a) `input.value = "200%"` + an Enter `KeyboardEvent` on the combo box's `<input>` updates the text but opens the
 dropdown and leaves it open on screen; (b) `mousedown, mouseup, click` on the item picks the value but the trailing
 `click` re-opens the menu (`aria-expanded="true"`). A bare `.click()` does nothing (Closure listens to mousedown/up).
-And a working pick that the user can SEE (the menu flashes, the page jumps 100% → 200%) is still the defect: automations should run
-headless, unseen by the user. **Action:**
+And a working pick that the user can SEE (the menu flashes, the page jumps 100% → 200%) is still the defect: an automation like this should run unseen. **Action:**
 1. Find the control by id and wait for it (`#zoomSelect`, its `input` holding a value, `aria-disabled` not `true`),
    polling every 100 ms from a `.atDocumentEnd` user script, main frame only, path-gated to the one doc.
 2. Open: `mousedown` + `mouseup` (MouseEvent, `bubbles`, `cancelable`, `view: window`, `button: 0`, clientX/Y at the
@@ -1306,13 +1305,13 @@ a whole view sliding. The user says elements "flicker" while it opens and closes
 DOM did not change. *Discrimination:* WebKit gives the container its own compositing layer only while the transition
 runs, so every start builds a fresh full-window layer whose tiles paint a beat late (cards blink), and the end tears it
 down again. Not a re-render, not a fit loop. *Action:* `will-change: transform` on the container ALWAYS, not only
-while animating; measure the idle cost after (in one app the idle CPU share went 8.4% → 8.1%). A check asserts the
+while animating; measure the idle cost after (in one app the idle CPU cost went 8.4% → 8.1%). A check asserts the
 computed `will-change` stays `transform` open and closed.
 
 ## 88. Inside a scaled container, `getBoundingClientRect` is scaled and `offsetWidth` is not: never mix them
 
-*Trigger:* a layout function measures inside an element that can carry `transform: scale()` (a scale-to-fit page
-column): title placement, "does it fit", a seek bar, a scroll-into-view. *Discrimination:* rects come back in
+*Trigger:* a layout function measures inside an element that can carry `transform: scale()` (a scale-to-fit
+page column): title placement, "does it fit", a seek bar, a scroll-into-view. *Discrimination:* rects come back in
 screen px (×0.79 while scaled), `offsetWidth` / `clientWidth` / `scrollTop` in the element's own px. Comparing one to
 the other makes "fits" decisions that flip when the scale returns to 1. A ratio of two rects, or two rects compared,
 is safe. *Action:* convert with `k = rect.height / el.offsetHeight` (works mid-transition), or compare rects with
@@ -1325,7 +1324,7 @@ whose values are `<button>`s (a clickable name or address), and a report like "t
 overlap", often blamed on a monitor's resolution. *Discrimination:* it is WIDTH, not resolution: it appears only once a
 button's text wraps. A `<button>` is always an inline-BLOCK in WebKit (`display: inline` is ignored), and an
 inline-block's baseline is its LAST line, so the row's label drops to the wrapped value's second line and WebKit's
-baseline track sizing then under-sizes the row: an email header's To row drew 25 px into the From row at a 280 px header.
+baseline track sizing then under-sizes the row: a mail header's To row drew 25 px into the From row at 280 px wide.
 A probe that only checks "label level with its text" passes, because the label IS level with the (last) line.
 *Action:* make the button `display: inline-flex` with ONE child span holding the text (`<button><span>text</span></button>`,
 the span `min-width: 0; overflow-wrap: anywhere`): a flex container's baseline is its first item's FIRST line, so the
@@ -1353,7 +1352,7 @@ drags from JS can also invoke `performDrag`; (4) enforce `mouseDownCanMoveWindow
 ## 91. Update card state in place around embedded `<iframe id="...">` players — never re-render `innerHTML`
 
 *Trigger:* toggling a button or badge inside a card that also hosts a playing YouTube or media `<iframe id="...">`
-(such as saving/unsaving a title on a Results spotlight card). Check: `renderSpotlight()` / `innerHTML = ...` called from
+(such as saving/unsaving an item on a card that plays a trailer). Check: `renderSpotlight()` / `innerHTML = ...` called from
 inside an action handler like `toggleSaveItem`.
 *Discrimination:* resetting the outer container's `innerHTML` tears down and recreates the `<iframe>` in WebKit, causing
 active video playback to pause and restart from `0:00` every time a state pill or icon toggles.
@@ -1374,11 +1373,11 @@ repaints); (3) lock it in `tests/guard.sh` so static checks fail if the toggle h
 *Discrimination:* not a foreground-equals-background CSS color bug (the letters vanish even over distinct callout backgrounds, and disappear only when underlined as misspelled). Sites that disable spellcheck by default (like Notion) sometimes pair `:where([data-content-editable-leaf][contenteditable=true][spellcheck=true]) { -webkit-text-stroke: 5px transparent; }` in their stylesheet; forcing `spellcheck="true"` via JS activates that rule, and on macOS 26 WebKit the `::spelling-error` paint pass drops the glyph fill when `-webkit-text-stroke` is non-zero.
 *Action:* (1) inject a persistent `<style>` alongside the spellcheck script setting `[data-content-editable-leaf][contenteditable="true"][spellcheck="true"], [data-content-editable-leaf] { -webkit-text-stroke: 0 !important; }`; (2) guard computed `getComputedStyle(el).webkitTextStrokeWidth === "0px"` in an off-screen `WKWebView` test.
 
-## 94. Guard binaries compiling an app's `ThemeManager`-style singleton must never instantiate `.shared` against live Application Support manifests
+## 94. Guard binaries compiling `ThemeManager` must never instantiate `.shared` against live Application Support manifests
 
 *Trigger:* a standalone `tests/Guards` binary compiled by `swiftc` (without the host app's bundle ID) calls `ThemeManager.shared` to test CSS parsing or theme helpers.
-*Discrimination:* without the host app's bundle ID, `UserDefaults.standard` misses custom folder overrides (such as a shared themes folder), so `ThemeManager.shared.init()` scans the empty fallback folder, prunes every override-only theme, and overwrites the live `~/Library/Application Support/<App>/themes.json` manifest — silently wiping the user's active theme and UUIDs on the next launch.
-*Action:* keep pure CSS/parsing helpers (like `cleanStylusCSS`) `static` so guard tests call them without instantiating `.shared` or touching live Application Support state.
+*Discrimination:* without the host app's bundle ID, `UserDefaults.standard` misses custom folder overrides (such as a shared `Themes/` folder), so `ThemeManager.shared.init()` scans the empty fallback folder, prunes every override-only theme, and overwrites the live `~/Library/Application Support/<App>/themes.json` manifest — silently wiping the user's active theme and UUIDs on the next launch.
+*Action:* keep pure CSS/parsing helpers (like a CSS-cleaning function) `static` so guard tests call them without instantiating `.shared` or touching live Application Support state.
 
 ## 95. A tooltip inside a Settings card is cut off by a docked bar: draw it in the page's TOP layer
 
@@ -1404,17 +1403,27 @@ long, and it shows only near the window's bottom edge at a small window (the cli
 with more room, clamped); cap `max-height: calc(100vh - 16px)` with `overflow-y: auto`, and scroll the active row into
 view on ↑/↓. Guard: a test that fails when a caret list has a `const ROOM` or skips the helper.
 
-## 97. Native macOS image drag-and-drop into `WKWebView` (file promises & screenshot overlays)
+## 97. Native macOS image drag-and-drop into `WKWebView` (file promises & Quick Access overlays)
 
-*Trigger:* dragging an image straight from a floating screenshot overlay (such as a screenshot tool's floating preview overlay) or Finder promise source into a `WKWebView` editor inserts raw filename text, drops nothing, or silently ignores the drop even though HTML5 `paste` works.
+*Trigger:* dragging an image straight from a floating screenshot overlay (such as CleanShot X's Quick Access Overlay) or Finder promise source into a `WKWebView` editor inserts raw filename text, drops nothing, or silently ignores the drop even though HTML5 `paste` works.
 *Discrimination:* WebKit's built-in drag handler recognizes plain files and HTML payloads, not `NSFilePromiseReceiver` promises (used by floating macOS screenshot overlays that generate the file only on drop) or arbitrary raw image pasteboard representations. Replacing `registeredDraggedTypes` wholesale breaks WebKit's own text/link drops.
 *Action:*
 1. On the `WKWebView` subclass, **append** `NSFilePromiseReceiver.readableDraggedTypes` plus `[.fileURL, .png, .tiff]` and image `UTType`s (JPEG, WebP, HEIC) onto the existing `registeredDraggedTypes` — never overwrite WebKit's defaults.
 2. In `draggingEntered` / `draggingUpdated`, return `.copy` when the pasteboard carries a file promise, image file URL, or raw image bytes; otherwise call `super`.
 3. In `performDragOperation`:
    - Handle **file URLs** with image extensions directly.
-   - Fulfill **`NSFilePromiseReceiver`** items asynchronously into a temporary directory before passing paths to the native save handler (note: screenshot overlays often deliver the image only once `receivePromisedFiles(atDestination:)` runs).
+   - Fulfill **`NSFilePromiseReceiver`** items asynchronously into a temporary directory before passing paths to the native save handler (note: CleanShot X delivers the image only once `receivePromisedFiles(atDestination:)` runs).
    - Fall back to **raw image bytes** (PNG, JPEG, WebP, HEIC, GIF, TIFF) from the pasteboard.
    - Convert drop coordinates with `y = bounds.height - local.y` so the web layer places the embed at the real drop line.
 4. Transcode TIFF/BMP payloads to PNG via `NSBitmapImageRep` (remember `import AppKit` in pure-Foundation service files) before saving attachments.
 5. Pass saved `(name, path)` back to the web UI through the bridge so the editor registers the asset immediately and inserts the embed without waiting for FSEvents.
+
+## 98. Spawning a window + `WKWebView` synchronously inside a local `.keyDown` monitor causes runaway window storms
+
+*Trigger:* pressing a New Window shortcut (or an automation tool that simulates the keystroke) opens dozens of duplicate windows non-stop until the user switches apps or quits.
+*Discrimination:* not recursion inside the app's window creator — logs show `createNewTab … now 1 tabs` every ~70–300 ms, stopping the instant another app activates. Creating an `NSWindow` + `WKWebView` synchronously inside `NSEvent.addLocalMonitorForEvents(matching: .keyDown)` blocks the main thread for ~80–300 ms per event; without an `event.isARepeat` guard or cooldown, queued repeat events pile up faster than the main thread can drain them. Passing repeats through (`return event`) does NOT stop the storm if a menu item shares the same `keyEquivalent`, because AppKit's `performKeyEquivalent:` fires the menu action anyway.
+*Action:*
+1. Swallow repeats for window/tab-spawning shortcuts (`if event?.isARepeat != true { … }` while still returning `nil` from the local key monitor).
+2. Defer window creation out of the key monitor onto the next runloop turn (`DispatchQueue.main.async`) so `handleKeyEvent` returns immediately.
+3. Enforce a short cooldown (~0.35 s) in the shared window-creation entry point (covering both shortcut and menu paths) and log the source.
+4. Add a regression guard test that fails if repeats or synchronous window creation return to the key monitor.
