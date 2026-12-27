@@ -1426,4 +1426,28 @@ view on ↑/↓. Guard: a test that fails when a caret list has a `const ROOM` o
 1. Swallow repeats for window/tab-spawning shortcuts (`if event?.isARepeat != true { … }` while still returning `nil` from the local key monitor).
 2. Defer window creation out of the key monitor onto the next runloop turn (`DispatchQueue.main.async`) so `handleKeyEvent` returns immediately.
 3. Enforce a short cooldown (~0.35 s) in the shared window-creation entry point (covering both shortcut and menu paths) and log the source.
-4. Add a regression guard test that fails if repeats or synchronous window creation return to the key monitor.
+4. Add a regression guard test that feeds repeated key-down events and asserts only one window opens.
+
+## 99. Swapping a `contentEditable` element's DOM on `focus` lets WebKit overwrite the caret on click release
+
+*Trigger:* clicking rendered rich text inside a `contentEditable` cell (e.g. a Markdown table cell that swaps formatted HTML for raw Markdown on focus) lands accurately on short standalone tokens but jumps backwards into raw syntax/URLs when clicking plain text AFTER a link, wikilink, inline code, or bold span.
+*Discrimination:* computing the mapped raw offset on `mousedown` and setting the DOM `Selection` inside `focus` (even with a `queueMicrotask` re-apply) is still beaten by WebKit's native mouse selection pass when the button releases, which hit-tests the click's X coordinate against the newly-swapped raw string.
+*Action:* on single-click entry (`!isEditing && !e.shiftKey && e.detail <= 1`), call `e.preventDefault()` in the element's `mousedown` handler (omit `stopPropagation()` if ancestor drag-select listeners still need `mousedown`), swap `textContent` to the raw string, call `el.focus({ preventScroll: true })`, and set the mapped `Range` synchronously.
+Guard: WebKit E2E click test on mixed text after a long Markdown link, wikilink alias, inline code, and bold/italic spans.
+
+## 100. Synchronous DOM writes inside `ResizeObserver` trigger WebKit loop errors when hidden elements re-appear
+
+*Trigger:* expanding a collapsed section (e.g. a collapsible heading in a preview or editor pane) that contains an observed `<table>` emits `ResizeObserver loop completed with undelivered notifications.` in WebKit.
+*Discrimination:* the observer works cleanly on initial mount; the loop fires only when toggling `hidden` (0×0 → real dimensions) causes the callback to mutate sibling overlay/resizer heights synchronously in the same resize pass.
+*Action:* debounce/defer layout mutations inside the `ResizeObserver` callback with `setTimeout(..., 0)` (not `requestAnimationFrame`, which pauses in occluded macOS windows) and check `el.isConnected` before writing styles.
+Guard: WebKit E2E test toggling collapse/expand on a heading containing a table with zero page errors (`no-page-errors`).
+
+## 101. Serving enclosing-vault attachments via a separate `WKURLSchemeHandler` namespace when a subfolder is open
+
+*Trigger:* opening a subfolder inside a note vault (e.g. a vault subfolder whose notes embed `![[screenshot.png]]` stored in a sibling `Attachments/` folder) renders broken embeds or text chips even though opening the vault root renders them.
+*Discrimination:* the file tree and `WKURLSchemeHandler` namespace (`vault/<path>`) are both rooted at the open subfolder, so sibling vault folders are neither indexed nor servable, and saving a pasted image misses the vault root's attachment folder setting.
+*Action:*
+1. Add a separate scheme namespace (e.g. `vault-root/<path>`) on `WKURLSchemeHandler` rooted at the enclosing vault root (discovered by walking up the path for the vault's marker folder), with a strict `file.path.hasPrefix(basePath + "/") || file.path == basePath` traversal check.
+2. Index enclosing-vault assets separately from the sidebar `tree` so the sidebar stays focused on the open subfolder while embed resolution resolves bare names, vault-relative paths, and `../` paths (preferring local folder files on a tie).
+3. Read the attachment-folder setting from the enclosing vault root's config when saving pasted/dropped attachments and return a path prefixed with the new namespace so newly saved images render immediately.
+Guard: unit tests covering subfolder `listVaultAssets`, `saveAttachment`, `WKURLSchemeHandler` 200/404 traversal checks, and live/preview embed resolution.
