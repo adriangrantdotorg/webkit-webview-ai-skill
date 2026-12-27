@@ -17,7 +17,7 @@
 
 | | 😩 Without this Skill | 😌 With this Skill |
 | --- | :---: | :---: |
-| 🐞 Known WebKit traps | what the AI half-remembers | **98, each with its fix** |
+| 🐞 Known WebKit traps | what the AI half-remembers | **100+, each with its fix** |
 | 🔁 Tries until it works | 🧪 3–5 | **1** |
 | ✅ Where a fix is verified | Chrome mock (can't fail) | **real WebKit** |
 | 🔐 Windows or permission prompts while testing | 🧪 several | **0** |
@@ -35,6 +35,7 @@ Before touching code, the AI matches the symptom to a known WebKit trap, rules o
 - 🖱️ **Clicks, keys and edits that just work** — swallowed first clicks, dead shortcuts, stuck Esc, surprise commits on blur
 - 🔬 **Offscreen WKWebView probe** — real WebKit clicks, keys, hovers and colors, no window, no prompt
 - 🖼️ **Images, links, frames and media that behave** — mixed content, Copy Link, iframe reloads, players that stop on close
+- 📥 **Drag-and-drop and local files that load** — images dropped from Finder, files served by custom URL schemes
 - 🔄 **Settings that reach every window** — per-window stores, pre-warmed windows, untracked SolidJS reads
 - ✍️ **Native spelling and right-click menus** — squiggles that never hide the word, the Mac spelling panel, themed menus
 - 🪟 **Popovers, tooltips and caret lists that land in place** — above docked bars, never off the window edge
