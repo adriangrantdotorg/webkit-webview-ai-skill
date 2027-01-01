@@ -1410,22 +1410,22 @@ check).
 
 *Trigger:* a suggestion list anchored to the text caret (emoji `:name`, template `;word`, mentions) decides "below or
 above" from a constant like `const ROOM = 260`. *Discrimination:* the guess is wrong whenever rows wrap or the list is
-long, and it shows only near the window's bottom edge at a small window (for example 1100 × 760).
+long, and it shows only near the window's bottom edge at a small window.
 *Action:* place it in an effect AFTER it renders, from its real `offsetHeight` (one shared helper:
 `suggestTop(caretRect, height, viewH)`: below when it fits, else above, else the side
 with more room, clamped); cap `max-height: calc(100vh - 16px)` with `overflow-y: auto`, and scroll the active row into
 view on ↑/↓. Guard: a test that fails when a caret list has a `const ROOM` or skips the helper.
 
-## 97. Native macOS image drag-and-drop into `WKWebView` (file promises & screenshot overlays)
+## 97. Native macOS image drag-and-drop into `WKWebView` (file promises & floating screenshot overlays)
 
-*Trigger:* dragging an image straight from a floating screenshot overlay or Finder promise source into a `WKWebView` editor inserts raw filename text, drops nothing, or silently ignores the drop even though HTML5 `paste` works.
+*Trigger:* dragging an image straight from a floating screenshot overlay (the thumbnail some screenshot apps show after a capture) or Finder promise source into a `WKWebView` editor inserts raw filename text, drops nothing, or silently ignores the drop even though HTML5 `paste` works.
 *Discrimination:* WebKit's built-in drag handler recognizes plain files and HTML payloads, not `NSFilePromiseReceiver` promises (used by floating macOS screenshot overlays that generate the file only on drop) or arbitrary raw image pasteboard representations. Replacing `registeredDraggedTypes` wholesale breaks WebKit's own text/link drops.
 *Action:*
 1. On the `WKWebView` subclass, **append** `NSFilePromiseReceiver.readableDraggedTypes` plus `[.fileURL, .png, .tiff]` and image `UTType`s (JPEG, WebP, HEIC) onto the existing `registeredDraggedTypes` — never overwrite WebKit's defaults.
 2. In `draggingEntered` / `draggingUpdated`, return `.copy` when the pasteboard carries a file promise, image file URL, or raw image bytes; otherwise call `super`.
 3. In `performDragOperation`:
    - Handle **file URLs** with image extensions directly.
-   - Fulfill **`NSFilePromiseReceiver`** items asynchronously into a temporary directory before passing paths to the native save handler (note: a promised image is delivered only once `receivePromisedFiles(atDestination:)` runs).
+   - Fulfill **`NSFilePromiseReceiver`** items asynchronously into a temporary directory before passing paths to the native save handler (note: some screenshot apps deliver the image only once `receivePromisedFiles(atDestination:)` runs).
    - Fall back to **raw image bytes** (PNG, JPEG, WebP, HEIC, GIF, TIFF) from the pasteboard.
    - Convert drop coordinates with `y = bounds.height - local.y` so the web layer places the embed at the real drop line.
 4. Transcode TIFF/BMP payloads to PNG via `NSBitmapImageRep` (remember `import AppKit` in pure-Foundation service files) before saving attachments.
@@ -1433,13 +1433,13 @@ view on ↑/↓. Guard: a test that fails when a caret list has a `const ROOM` o
 
 ## 98. Spawning a window + `WKWebView` synchronously inside a local `.keyDown` monitor causes runaway window storms
 
-*Trigger:* pressing a New Window shortcut (or running an automation script that simulates its keystroke) opens dozens of duplicate windows non-stop until the user switches apps or quits.
-*Discrimination:* not recursion inside the app's window creator — logs show a separate new-window call every ~70–300 ms, stopping the instant another app activates. Creating an `NSWindow` + `WKWebView` synchronously inside `NSEvent.addLocalMonitorForEvents(matching: .keyDown)` blocks the main thread for ~80–300 ms per event; without an `event.isARepeat` guard or cooldown, queued repeat events pile up faster than the main thread can drain them. Passing repeats through (`return event`) does NOT stop the storm if a menu item shares the same `keyEquivalent`, because AppKit's `performKeyEquivalent:` fires the menu action anyway.
+*Trigger:* pressing a New Window shortcut (or an automation tool that simulates the keystroke) opens dozens of duplicate windows non-stop until the user switches apps or quits.
+*Discrimination:* not recursion inside the app's window creator — logs show a new window created every ~70–300 ms, stopping the instant another app activates. Creating an `NSWindow` + `WKWebView` synchronously inside `NSEvent.addLocalMonitorForEvents(matching: .keyDown)` blocks the main thread for ~80–300 ms per event; without an `event.isARepeat` guard or cooldown, queued repeat events pile up faster than the main thread can drain them. Passing repeats through (`return event`) does NOT stop the storm if a menu item shares the same `keyEquivalent`, because AppKit's `performKeyEquivalent:` fires the menu action anyway.
 *Action:*
 1. Swallow repeats for window/tab-spawning shortcuts (`if event?.isARepeat != true { … }` while still returning `nil` from the local key monitor).
-2. Defer window creation out of the key monitor onto the next runloop turn (`DispatchQueue.main.async`) so `handleKeyEvent` returns immediately.
+2. Defer window creation out of the key monitor onto the next runloop turn (`DispatchQueue.main.async`) so the key monitor returns immediately.
 3. Enforce a short cooldown (~0.35 s) in the shared window-creation entry point (covering both shortcut and menu paths) and log the source.
-4. Add a regression guard that fails when the repeat check, the deferred creation or the cooldown is missing.
+4. Add a regression test that fails when the repeat check, the deferral or the cooldown is missing.
 
 ## 99. Swapping a `contentEditable` element's DOM on `focus` lets WebKit overwrite the caret on click release
 
@@ -1453,14 +1453,54 @@ Guard: WebKit E2E click test on mixed text after a long Markdown link, wikilink 
 *Trigger:* expanding a collapsed section (e.g. a collapsible heading in a preview or editor pane) that contains an observed `<table>` emits `ResizeObserver loop completed with undelivered notifications.` in WebKit.
 *Discrimination:* the observer works cleanly on initial mount; the loop fires only when toggling `hidden` (0×0 → real dimensions) causes the callback to mutate sibling overlay/resizer heights synchronously in the same resize pass.
 *Action:* debounce/defer layout mutations inside the `ResizeObserver` callback with `setTimeout(..., 0)` (not `requestAnimationFrame`, which pauses in occluded macOS windows) and check `el.isConnected` before writing styles.
-Guard: WebKit E2E test toggling collapse/expand on a heading containing a table with zero page errors (`no-page-errors`).
+Guard: WebKit E2E test toggling collapse/expand on a heading containing a table with zero page errors.
 
 ## 101. Serving enclosing-vault attachments via a separate `WKURLSchemeHandler` namespace when a subfolder is open
 
-*Trigger:* opening a subfolder inside a note vault (e.g. one whose notes embed `![[screenshot.png]]` stored in a sibling `Attachments/` folder) renders broken embeds or text chips even though opening the vault root renders them.
-*Discrimination:* the file tree and `WKURLSchemeHandler` namespace (`vault/<path>`) are both rooted at the open subfolder, so sibling vault folders are neither indexed nor servable, and saving a pasted image misses the attachment folder setting stored in the vault root's config folder.
+*Trigger:* opening a subfolder inside a note vault (e.g. a subfolder whose notes embed `![[screenshot.png]]` stored in a sibling `Attachments/` folder) renders broken embeds or text chips even though opening the vault root renders them.
+*Discrimination:* the file tree and `WKURLSchemeHandler` namespace (`vault/<path>`) are both rooted at the open subfolder, so sibling vault folders are neither indexed nor servable, and saving a pasted image misses the attachment folder set in the vault root's config file.
 *Action:*
-1. Add a separate scheme namespace (e.g. `enclosing-vault/<path>`) on `WKURLSchemeHandler` rooted at the enclosing vault root (discovered by walking path text up until a folder holds the vault's config folder), with a strict `file.path.hasPrefix(basePath + "/") || file.path == basePath` traversal check.
+1. Add a separate scheme namespace (e.g. `enclosing/<path>`) on `WKURLSchemeHandler` rooted at the enclosing vault root (found by walking up the path until a folder holds the vault's config folder or marker file), with a strict `file.path.hasPrefix(basePath + "/") || file.path == basePath` traversal check.
 2. Index enclosing-vault assets separately from the sidebar `tree` so the sidebar stays focused on the open subfolder while embed resolution resolves bare names, vault-relative paths, and `../` paths (preferring local folder files on a tie).
-3. Read the attachment folder setting from the enclosing vault root's config when saving pasted/dropped attachments, and return a path marked with the separate namespace (e.g. an `enclosing-vault:` prefix) so newly saved images render immediately.
-Guard: unit tests covering subfolder `listVaultAssets`, `saveAttachment`, `WKURLSchemeHandler` 200/404 traversal checks, and live/preview embed resolution.
+3. Read the attachment folder setting from the enclosing vault root's config when saving pasted/dropped attachments, and return a path marked for that namespace (e.g. an `enclosing:` prefix) so newly saved images render immediately.
+Guard: unit tests covering asset listing and attachment saving from a subfolder, `WKURLSchemeHandler` 200/404 traversal checks, and live/preview embed resolution.
+
+## 102. Reading state INSIDE a cross-origin embedded player: a user script in every frame, and a message out
+
+*Trigger:* the page embeds another site's player (`<iframe src="https://www.youtube.com/embed/…">`) and needs a fact the
+embed's own message API doesn't send.
+*Discrimination:* the page can't read that frame (cross-origin), and `evaluateJavaScript` runs in the main frame only. The
+embed's messages can also say "playing" before the frame holds its full answer, so an early read gives a false "nothing there".
+*Action:*
+1. `WKUserScript(source:, injectionTime: .atDocumentEnd, forMainFrameOnly: false)`, added before the first load; the
+   script returns at once unless `window.top !== window` and the host and path are the ones it is for.
+2. It only reads, then tells the page with `window.parent.postMessage(…, location.ancestorOrigins[0])`. Poll every
+   100 ms until the full answer is there, then stop and keep a `MutationObserver` for later changes.
+3. The page trusts a message only when `event.source` is that iframe's `contentWindow`, and treats silence as its own
+   answer (a timeout), never as a yes.
+4. Test both ways: a planted positive that must be caught, and a run on the real site kept apart from the normal tests.
+
+## 103. `position: sticky` that never sticks, and what a sticky filter bar needs
+
+*Trigger:* a toolbar or filter area above a long list should stay in view while the list scrolls with the page.
+*Discrimination:* the rule is there and nothing happens, with no warning: ANY ancestor with `overflow: hidden` (the
+usual way to clip a card's rounded corners) becomes its scroller. Once it sticks, four more things break quietly: rows
+show through the rounded corners, arrow keys select rows hidden behind the bar, filtering while scrolled leaves an
+empty view, and a short window has no room for rows at all.
+*Action:*
+1. Take `overflow` off every ancestor; draw the rounded panel in the bar's own `::before`, with a solid background behind it.
+2. One CSS variable for the sticky start, set from the measured height above it (a `ResizeObserver`); no `transition` on
+   `top` when the list already glides, or the bar moves twice.
+3. Measure the room left: whole area sticks, else only the filter box (`display: contents` on the wrapper lets one child
+   stick by itself), else nothing. Keep at least one whole row visible.
+4. Keyboard selection scrolls a row clear of the bar; typing in the filter scrolls back to the first row.
+5. Tests: `elementFromPoint` at the corners and in the gap, ↑ / ↓ through the list while scrolled, the smallest window.
+   Off-screen WebKit never advances `element.animate()`, so finish it first: `document.getAnimations().forEach((a) => a.finish())`.
+
+## 104. "Pause all motion while covered" with a near-zero duration leaves changes half done
+
+*Trigger:* a stylesheet pauses motion in a covered or hidden window with `* { transition-duration: 0.01ms; animation-duration: 0.01ms }`.
+*Discrimination:* that trick works for a VISIBLE page. A covered one never draws the frame that ends the transition, so
+a class changed meanwhile keeps its old look (a panel half faded) until the window shows again; it reads as a state bug.
+*Action:* `transition: none` (and `animation-play-state: paused` for loops) under the paused class, and skip any
+scripted glide while it is on. Guard: a test that fails when the paused rule holds a duration.
